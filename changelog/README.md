@@ -187,6 +187,34 @@ If a human edits the changelog file directly (i.e., the last commit to the chang
 
 Each PR produces a file at `docs/changelog/{filename}.yaml` on the PR branch (where the filename is determined by the `docs-builder changelog add` command). These files are consumed by `docs-builder` during documentation builds to produce a rendered changelog page.
 
+## Notes and amends
+
+Two kinds of file change the release notes of a release after the fact. Commit them in a pull request like any other changelog file. The `release-notes` workflow validates them and comments on the pull request, and the push to the default branch uploads them.
+
+| You want to | Create it with | Commit it to |
+|---|---|---|
+| Add a known issue or an advisory to any version, released or not | `docs-builder changelog note` | `bundle.directory` (default `docs/changelog`), as `note-*.yml` |
+| Add, remove or re-intro entries of a version that is already released | `docs-builder changelog bundle-amend` | `bundle.output_directory`, as `{parent}.amend-{N}.yaml` |
+
+If your repository ignores `bundle.output_directory`, add an exception for the amend files, or they cannot be committed.
+
+### Notes
+
+A note applies to the release versions it lists in `products[].versions`. The pull request comment says, for each version, whether a bundle for that release is already published (after upload the scrubber attaches the note to it, unless that bundle is a legacy or hand-authored one) or not yet (the note ships when that release is bundled). A note needs no amend, and the pull request's type label does not apply to it.
+
+### Amends
+
+An amend changes a published bundle and is validated before merge:
+
+- the parent bundle must be listed in the published bundle registry, so an unreleased version cannot be amended. To change an unreleased version, add or edit its changelog files;
+- the name must be `{parent}.amend-{N}`. The `.amend-notes` sidecar belongs to the scrubber and is rejected;
+- every added entry must have a title, a type and a product that the amend declares;
+- a published amend cannot change. The check fails when a file with the same name is already published with different content, and names the next free number.
+
+The comment lists each amend with what it does to its parent: entries added, entries removed, and whether it replaces the bundle intro.
+
+On a push, the workflow uploads amends in a separate step with `no-overwrite: 'true'`. The upload refuses to replace a published amend with different content, so an amend that changed after the check ran fails the job instead of rewriting a release.
+
 ## Uploading to S3
 
 Changelog files can be uploaded to S3 from a push to any branch. Files land in a **private bucket** (`elastic-docs-v3-changelog-bundles-private`), which is the internal source of truth. A scrubber Lambda automatically mirrors sanitized copies (with private repository references removed) to the **public bucket** served via CloudFront CDN. Changelog entries are uploaded once per authoring org/repo/branch under `changelog/{org}/{repo}/{branch}/{filename}.yaml` (the owner and repo are resolved from `--owner`/`--repo`, `bundle.owner`/`bundle.repo` in `changelog.yml`, or the git remote origin; the branch from `--branch`, defaulting to the pushed branch). The branch is stored verbatim, so a branch name with `/` (e.g. `feature/foo`) becomes additional key segments.
