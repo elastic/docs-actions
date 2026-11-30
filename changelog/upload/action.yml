@@ -14,7 +14,8 @@ inputs:
   artifact-type:
     description: >
       Comma-separated artifact types to upload (e.g. changelog, amend, or changelog,amend).
-      Defaults to 'changelog'. Pass 'changelog,amend' to also upload amend entries.
+      Defaults to 'changelog'. An upload applies one overwrite policy to every type, so upload amends in their own
+      step with no-overwrite: 'true'.
     default: 'changelog'
   no-overwrite:
     description: >

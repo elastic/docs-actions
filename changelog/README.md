@@ -211,7 +211,7 @@ An amend changes a published bundle and is validated before merge:
 - every added entry must have a title, a type and a product that the amend declares;
 - a published amend cannot change. The check fails when a file with the same name is already published with different content, and names the next free number.
 
-The comment lists each amend with what it does to its parent: entries added, entries removed, and whether it replaces the bundle intro.
+The comment lists each amend with what it does to its parent: entries added, entries removed, and whether it replaces the bundle intro. The comment is posted by the optional `release-notes-comments` caller; without it the check still passes or fails, but nothing is posted on the pull request.
 
 On a push, the workflow uploads amends in a separate step with `no-overwrite: 'true'`. The upload refuses to replace a published amend with different content, so an amend that changed after the check ran fails the job instead of rewriting a release.
 
