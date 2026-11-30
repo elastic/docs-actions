@@ -106,8 +106,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
 
-      # Entry-file gate — validates any changelog/*.yml files the PR added or modified
-      - name: Validate changelog entry files
+      # Entry-file gate — validates the changelog entries, notes (note-*.yml) and amend files (*.amend-N.yaml) the PR added or modified
+      - name: Validate changelog entries, notes and amends
         run: |
           COMMENT_FLAG=""
           if [ "$COMMENT_ON_SUCCESS" = "true" ]; then COMMENT_FLAG="--comment-on-success"; fi
@@ -192,11 +192,22 @@ jobs:
         with:
           version: edge
 
-      - name: Upload changelogs and amends
+      # Entries and notes: an edited file replaces the published one.
+      - name: Upload changelogs and notes
         uses: elastic/docs-actions/changelog/upload@v1
         with:
           config: ${{ inputs.config }}
-          artifact-type: changelog,amend
+          artifact-type: changelog
+          branch: ${{ github.ref_name }}
+
+      # An amend is immutable once published: refuse to replace one with different content. The PR check reports the same
+      # problem before merge, so a failure here means the file changed after the check ran.
+      - name: Upload amends
+        uses: elastic/docs-actions/changelog/upload@v1
+        with:
+          config: ${{ inputs.config }}
+          artifact-type: amend
+          no-overwrite: 'true'
           branch: ${{ github.ref_name }}
 
   bundle:

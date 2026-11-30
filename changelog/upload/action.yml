@@ -14,8 +14,15 @@ inputs:
   artifact-type:
     description: >
       Comma-separated artifact types to upload (e.g. changelog, amend, or changelog,amend).
-      Defaults to 'changelog'. Pass 'changelog,amend' to also upload amend entries.
+      Defaults to 'changelog'. An upload applies one overwrite policy to every type, so upload amends in their own
+      step with no-overwrite: 'true'.
     default: 'changelog'
+  no-overwrite:
+    description: >
+      'true' refuses to replace an object that already exists with different content: the step warns with the remote YAML
+      and fails, while new files are still uploaded. Use it for amends, which are immutable once published.
+      Defaults to 'false', so an edited changelog entry replaces the published one.
+    default: 'false'
   branch:
     description: 'Branch the changelog entries are published under (changelog/{org}/{repo}/{branch}/...). Defaults to the pushed branch.'
     default: '${{ github.ref_name }}'
@@ -45,6 +52,7 @@ runs:
         CONFIG: ${{ inputs.config }}
         BRANCH: ${{ inputs.branch }}
         ARTIFACT_TYPE: ${{ inputs.artifact-type }}
+        NO_OVERWRITE: ${{ inputs.no-overwrite }}
       run: |
         source "${GITHUB_ACTION_PATH}/../../scripts/validate-inputs.sh"
 
@@ -57,6 +65,11 @@ runs:
         validate_identifier "$BRANCH" "branch" '^[a-zA-Z0-9._/+-]+$'
 
         validate_identifier "$ARTIFACT_TYPE" "artifact-type" '^(changelog|amend)(,(changelog|amend))*$'
+
+        if [[ "$NO_OVERWRITE" != "true" && "$NO_OVERWRITE" != "false" ]]; then
+          echo "::error::no-overwrite must be 'true' or 'false' (got '$NO_OVERWRITE')"
+          exit 1
+        fi
 
     - name: Checkout
       uses: actions/checkout@v6
@@ -84,7 +97,10 @@ runs:
         REPO_NAME: ${{ github.event.repository.name }}
         OWNER: ${{ github.repository_owner }}
         BRANCH: ${{ inputs.branch }}
+        NO_OVERWRITE: ${{ inputs.no-overwrite }}
       run: |
+        FLAGS=()
+        if [ "$NO_OVERWRITE" = "true" ]; then FLAGS+=(--no-overwrite); fi
         docs-builder changelog upload \
           --artifact-type "$ARTIFACT_TYPE" \
           --target s3 \
@@ -92,4 +108,5 @@ runs:
           --config "$CONFIG" \
           --repo "$REPO_NAME" \
           --owner "$OWNER" \
-          --branch "$BRANCH"
+          --branch "$BRANCH" \
+          ${FLAGS[@]+"${FLAGS[@]}"}
