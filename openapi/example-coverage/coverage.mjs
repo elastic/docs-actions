@@ -1,0 +1,175 @@
+// Example coverage of an OpenAPI spec, and how a pull request changes it.
+//
+// Usage: node coverage.mjs --spec <spec or coverage.json> [--base <spec or coverage.json>]
+//          [--languages curl,Console] [--output <dir>]
+//
+// Writes coverage.json to --output. With --base it also writes comment.md (the
+// pull request comment) and, inside GitHub Actions, prints annotations, appends
+// the comment to the job summary and sets the `has-changes` output.
+//
+// coverage.json is the contract: { version, columns, endpoints: { name: { namespace,
+// location, cells: { column: 1 | 0 | null } } } }, where null means the column
+// doesn't apply. Any spec that writes it (the Elasticsearch specification does)
+// can use the comparison.
+
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+import { LineCounter, parseDocument } from 'yaml'
+
+export const VERSION = 1
+const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']
+const MAX_LISTED = 100 // keeps the comment under GitHub's size limit
+
+export const marker = (spec) => `<!-- openapi-example-coverage: ${spec} -->`
+
+// One endpoint per operation, named "METHOD /path". Columns: one per code sample
+// language (x-codeSamples), a request body example, and a 2xx response example.
+export function fromOpenApi (text, specPath, languages) {
+  const lineCounter = new LineCounter()
+  const doc = parseDocument(text, { lineCounter })
+  const root = doc.toJS() ?? {}
+  // Follows a local $ref, as bundled specs keep shared request bodies and responses in components.
+  const deref = (obj) => typeof obj?.$ref === 'string' && obj.$ref.startsWith('#/')
+    ? obj.$ref.slice(2).split('/').reduce((o, k) => o?.[k.replace(/~1/g, '/').replace(/~0/g, '~')], root)
+    : obj
+  const hasExample = (content) => Object.values(content ?? {}).some(media => media?.example !== undefined || Object.keys(media?.examples ?? {}).length > 0)
+
+  const endpoints = {}
+  for (const pathPair of doc.get('paths')?.items ?? []) {
+    const path = String(pathPair.key.value)
+    for (const opPair of pathPair.value?.items ?? []) {
+      const method = String(opPair.key.value)
+      const op = root.paths[path][method]
+      if (!METHODS.includes(method) || op?.['x-internal'] === true) continue
+      const samples = (op['x-codeSamples'] ?? op['x-code-samples'] ?? []).map(s => String(s.lang ?? '').toLowerCase())
+      const requestBody = deref(op.requestBody)
+      const ok = Object.entries(op.responses ?? {}).filter(([code]) => /^2/.test(code)).map(([, r]) => deref(r))
+      const cells = Object.fromEntries(languages.map(l => [l, samples.includes(l.toLowerCase()) ? 1 : 0]))
+      cells.Request = requestBody == null ? null : hasExample(requestBody.content) ? 1 : 0
+      // A 2xx response without a body (204) has nothing to show.
+      cells.Response = ok.every(r => r?.content == null) ? null : ok.some(r => hasExample(r.content)) ? 1 : 0
+      endpoints[`${method.toUpperCase()} ${path}`] = {
+        namespace: op.tags?.[0] ?? '_untagged',
+        location: `${specPath}#L${lineCounter.linePos(opPair.key.range[0]).line}`,
+        cells
+      }
+    }
+  }
+  return { version: VERSION, columns: [...languages, 'Request', 'Response'], endpoints }
+}
+
+// A spec or a coverage.json; a missing file is an empty spec, for example a spec a pull request adds.
+export function load (path, languages) {
+  if (!existsSync(path)) return { version: VERSION, columns: [...languages, 'Request', 'Response'], endpoints: {} }
+  const text = readFileSync(path, 'utf8')
+  const json = parseDocument(text).toJS()
+  if (json?.version == null) return fromOpenApi(text, path, languages)
+  if (json.version !== VERSION) throw new Error(`${path}: unsupported coverage.json version ${json.version}`)
+  // The Elasticsearch specification has a request and a response location: the request one is where examples go.
+  for (const e of Object.values(json.endpoints)) e.location ??= e.requestLocation
+  return json
+}
+
+const applicable = (e) => Object.entries(e.cells).filter(([, v]) => v != null)
+const found = (es) => es.reduce((n, e) => n + applicable(e).filter(([, v]) => v === 1).length, 0)
+const required = (es) => es.reduce((n, e) => n + applicable(e).length, 0)
+const pct = (n, d) => d === 0 ? 'n/a' : `${n}/${d} (${(100 * n / d).toFixed(1)}%)`
+const cell = (e, col) => e.cells[col] == null ? '0/0' : `${e.cells[col]}/1`
+const names = (c) => Object.keys(c.endpoints).sort()
+
+// Endpoints that are new, or whose cells differ from the base.
+export function changedEndpoints (pr, base) {
+  return names(pr).filter(name => {
+    const before = base.endpoints[name]
+    return before == null || pr.columns.some(col => before.cells[col] !== pr.endpoints[name].cells[col])
+  })
+}
+
+export const removedEndpoints = (pr, base) => names(base).filter(name => pr.endpoints[name] == null)
+
+// Gaps the pull request adds: missing examples on a new endpoint, and examples an endpoint loses.
+export function findings (pr, base) {
+  const out = []
+  for (const name of names(pr)) {
+    const e = pr.endpoints[name]
+    const before = base.endpoints[name]
+    const missing = pr.columns.filter(col => e.cells[col] === 0 && (before == null || before.cells[col] === 1))
+    if (missing.length === 0) continue
+    const message = before == null ? `\`${name}\` has no ${missing.join(', ')} examples` : `\`${name}\` lost its ${missing.join(', ')} examples`
+    out.push({ location: e.location, message })
+  }
+  return out
+}
+
+export const hasChanges = (pr, base) => changedEndpoints(pr, base).length > 0 || removedEndpoints(pr, base).length > 0
+
+const listed = (items, limit) => items.length > limit ? [...items.slice(0, limit), `…and ${items.length - limit} more, see the job summary`] : items
+
+// The pull request comment.
+export function comparison (spec, pr, base, limit = MAX_LISTED) {
+  const all = (c) => Object.values(c.endpoints)
+  const totals = (c) => [
+    pct(found(all(c)), required(all(c))),
+    pct(all(c).filter(e => e.cells.Request === 1).length, all(c).filter(e => e.cells.Request != null).length),
+    pct(all(c).filter(e => e.cells.Response === 1).length, all(c).filter(e => e.cells.Response != null).length)
+  ]
+  const [b, p] = [totals(base), totals(pr)]
+  const lines = [
+    marker(spec),
+    `## Example coverage: \`${spec}\``,
+    '',
+    '| Endpoints | Base | This PR |',
+    '| --- | --- | --- |',
+    ...['Cells covered', 'With a request example', 'With a response example'].map((label, i) => `| ${label} | ${b[i]} | ${p[i]} |`),
+    ''
+  ]
+  const changed = changedEndpoints(pr, base)
+  const removed = removedEndpoints(pr, base)
+  const problems = findings(pr, base)
+  if (changed.length === 0 && removed.length === 0) lines.push('No example coverage changes.', '')
+  if (changed.length > 0) {
+    lines.push(`### ${changed.length} changed endpoint${changed.length === 1 ? '' : 's'}`, '',
+      `| Endpoint | ${pr.columns.join(' | ')} |`, `| --- |${' --- |'.repeat(pr.columns.length)}`)
+    for (const name of changed.slice(0, limit)) {
+      const [e, before] = [pr.endpoints[name], base.endpoints[name]]
+      const diff = (col) => before == null || before.cells[col] === e.cells[col] ? cell(e, col) : `${cell(before, col)} → **${cell(e, col)}**`
+      lines.push(`| \`${name}\`${before == null ? ' (new)' : ''} | ${pr.columns.map(diff).join(' | ')} |`)
+    }
+    if (changed.length > limit) lines.push('', `…and ${changed.length - limit} more, see the job summary.`)
+    lines.push('')
+  }
+  if (removed.length > 0) {
+    lines.push(`### ${removed.length} removed endpoint${removed.length === 1 ? '' : 's'}`, '', listed(removed.map(n => `\`${n}\``), limit).join(', '), '')
+  }
+  if (problems.length > 0) {
+    lines.push(`### ${problems.length} finding${problems.length === 1 ? '' : 's'}`, '', ...listed(problems.map(f => `:warning: ${f.message}`), limit).map(l => `- ${l}`), '')
+  }
+  return lines.join('\n')
+}
+
+// A GitHub Actions warning on the operation; `location` is file#Lline.
+export function annotation ({ location, message }) {
+  const [file, line] = (location ?? '').split('#L')
+  const props = file ? ` file=${file},line=${parseInt(line, 10) || 1},title=Example coverage` : ''
+  return `::warning${props}::${message.replace(/`/g, '').replace(/%/g, '%25').replace(/\n/g, '%0A')}`
+}
+
+function run () {
+  const { values } = parseArgs({ options: { spec: { type: 'string' }, base: { type: 'string' }, languages: { type: 'string', default: 'curl,Console' }, output: { type: 'string', default: 'example-coverage' } } })
+  if (values.spec == null) throw new Error('--spec is required')
+  const languages = values.languages.split(',').map(l => l.trim()).filter(Boolean)
+  const pr = load(values.spec, languages)
+  mkdirSync(values.output, { recursive: true })
+  writeFileSync(join(values.output, 'coverage.json'), JSON.stringify(pr, null, 2) + '\n')
+  if (values.base == null) return
+
+  const base = load(values.base, languages)
+  if (process.env.GITHUB_ACTIONS === 'true') findings(pr, base).forEach(f => console.log(annotation(f)))
+  writeFileSync(join(values.output, 'comment.md'), comparison(values.spec, pr, base))
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, comparison(values.spec, pr, base, Infinity))
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `has-changes=${hasChanges(pr, base)}\n`)
+}
+
+if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) run()

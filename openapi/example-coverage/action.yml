@@ -1,0 +1,113 @@
+name: 'OpenAPI example coverage'
+description: 'Report which operations of an OpenAPI spec have code samples, request examples and response examples, and comment on a pull request with what it changes'
+author: 'Elastic'
+
+branding:
+  icon: 'bar-chart-2'
+  color: 'blue'
+
+inputs:
+  spec-path:
+    description: 'Repo-relative path to the OpenAPI spec (JSON or YAML), or to a coverage.json another tool wrote'
+    required: true
+  base-path:
+    description: >
+      Repo-relative path to the same spec on the base branch, or to its coverage.json. When set, the action compares
+      the two: it adds warnings on the operations that lose or lack examples, writes the comparison to the job summary,
+      and comments on the pull request. A missing file counts as an empty spec, for a spec the pull request adds.
+    required: false
+    default: ''
+  languages:
+    description: 'Comma-separated x-codeSamples languages that every operation needs, matched case-insensitively'
+    required: false
+    default: 'curl,Console'
+  comment:
+    description: 'Post or update a pull request comment when the coverage changes. Skipped for pull requests from forks.'
+    required: false
+    default: 'true'
+  github-token:
+    description: 'GitHub token with pull-requests: write, for the comment'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  coverage-file:
+    description: 'Path to coverage.json: the columns and, per operation, its namespace, location and cells (1, 0, or null when the column does not apply)'
+    value: ${{ steps.coverage.outputs.coverage-file }}
+  has-changes:
+    description: 'Whether the pull request changes the coverage (only set with base-path)'
+    value: ${{ steps.coverage.outputs.has-changes }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        SPEC_PATH: ${{ inputs.spec-path }}
+        BASE_PATH: ${{ inputs.base-path }}
+      run: |
+        set -euo pipefail
+        source "${GITHUB_ACTION_PATH}/../../scripts/validate-inputs.sh"
+        validate_path "$SPEC_PATH" "spec-path"
+        validate_path "$BASE_PATH" "base-path"
+        if [ ! -f "${SPEC_PATH}" ]; then
+          echo "::error::spec-path not found: ${SPEC_PATH}"
+          exit 1
+        fi
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '26'
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci --prefix "${{ github.action_path }}"
+
+    - name: Measure example coverage
+      id: coverage
+      shell: bash
+      env:
+        SPEC_PATH: ${{ inputs.spec-path }}
+        BASE_PATH: ${{ inputs.base-path }}
+        LANGUAGES: ${{ inputs.languages }}
+      run: |
+        set -euo pipefail
+        OUTPUT="${RUNNER_TEMP}/example-coverage"
+        args=(--spec "${SPEC_PATH}" --languages "${LANGUAGES}" --output "${OUTPUT}")
+        if [ -n "${BASE_PATH}" ]; then
+          args+=(--base "${BASE_PATH}")
+        fi
+        node "${{ github.action_path }}/coverage.mjs" "${args[@]}"
+        echo "coverage-file=${OUTPUT}/coverage.json" >> "$GITHUB_OUTPUT"
+        echo "comment-file=${OUTPUT}/comment.md" >> "$GITHUB_OUTPUT"
+
+    # Same find-by-marker, update-or-create pattern as the docs preview comment. A fork's token can't comment.
+    - name: Post or update the pull request comment
+      if: >
+        inputs.comment == 'true' && inputs.base-path != '' && github.event.pull_request != null
+        && github.event.pull_request.head.repo.full_name == github.repository
+      uses: actions/github-script@v9
+      env:
+        COMMENT_FILE: ${{ steps.coverage.outputs.comment-file }}
+        HAS_CHANGES: ${{ steps.coverage.outputs.has-changes }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        # language=js
+        script: |
+          const fs = require('fs');
+          const body = fs.readFileSync(process.env.COMMENT_FILE, 'utf8');
+          const marker = body.split('\n')[0];
+          const { owner, repo } = context.repo;
+          const issue_number = context.payload.pull_request.number;
+          const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+          const existing = comments.find(c => (c.body || '').startsWith(marker));
+          // Keep an earlier comment current, but don't start one for a pull request that changes nothing.
+          if (existing) {
+            if (existing.body !== body) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            }
+          } else if (process.env.HAS_CHANGES === 'true') {
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+          }

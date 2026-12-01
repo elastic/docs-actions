@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { annotation, changedEndpoints, comparison, findings, fromOpenApi, hasChanges, load, marker, removedEndpoints } from './coverage.mjs'
+
+const fixtures = new URL('../test-fixtures/', import.meta.url)
+const spec = (name) => fromOpenApi(readFileSync(new URL(name, fixtures), 'utf8'), `openapi/test-fixtures/${name}`, ['curl', 'Console'])
+const base = spec('example-coverage-base.yaml')
+const pr = spec('example-coverage-pr.yaml')
+
+test('reads code samples, request and response examples per operation', () => {
+  assert.deepEqual(base.columns, ['curl', 'Console', 'Request', 'Response'])
+  assert.deepEqual(base.endpoints['GET /things'], {
+    namespace: 'things',
+    location: 'openapi/test-fixtures/example-coverage-base.yaml#L7',
+    cells: { curl: 1, Console: 1, Request: null, Response: 1 }
+  })
+  // The request body is a $ref, and a 204 has no body to show.
+  assert.deepEqual(base.endpoints['POST /things'].cells, { curl: 0, Console: 0, Request: 1, Response: null })
+  assert.equal(base.endpoints['GET /old'].namespace, '_untagged')
+})
+
+test('compares a pull request with its base', () => {
+  assert.deepEqual(changedEndpoints(pr, base), ['GET /things', 'PUT /new'])
+  assert.deepEqual(removedEndpoints(pr, base), ['GET /old'])
+  assert.ok(hasChanges(pr, base))
+  assert.deepEqual(findings(pr, base).map(f => f.message), [
+    '`GET /things` lost its Console examples',
+    '`PUT /new` has no curl, Console, Request, Response examples'
+  ])
+  const body = comparison('kibana.yaml', pr, base)
+  assert.ok(body.startsWith(marker('kibana.yaml')))
+  assert.ok(body.includes('| `GET /things` | 1/1 | 1/1 → **0/1** | 0/0 | 1/1 |'))
+  assert.ok(body.includes('| `PUT /new` (new) |'))
+  assert.ok(body.includes('### 1 removed endpoint\n\n`GET /old`'))
+  assert.ok(comparison('kibana.yaml', base, base).includes('No example coverage changes.'))
+  assert.ok(!hasChanges(base, base))
+})
+
+test('long lists are cut in the comment', () => {
+  assert.ok(comparison('kibana.yaml', pr, base, 1).includes('…and 1 more, see the job summary.'))
+})
+
+test('annotations point at the operation', () => {
+  const [finding] = findings(pr, base)
+  assert.equal(annotation(finding), '::warning file=openapi/test-fixtures/example-coverage-pr.yaml,line=7,title=Example coverage::GET /things lost its Console examples')
+})
+
+test('loads a coverage.json, and a missing file as an empty spec', () => {
+  const path = new URL('es-coverage.json', fixtures)
+  const es = load(path.pathname, [])
+  assert.equal(es.endpoints.search.location, 'specification/_global/search/SearchRequest.ts#L1')
+  assert.deepEqual(load('/no/such/spec.yaml', ['curl']).endpoints, {})
+  assert.throws(() => load(new URL('example-coverage-bad-version.json', fixtures).pathname, []), /unsupported coverage.json version/)
+})

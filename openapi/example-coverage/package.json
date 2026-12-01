@@ -1,0 +1,9 @@
+{
+  "name": "elastic-openapi-example-coverage",
+  "private": true,
+  "description": "Pinned dependencies for the OpenAPI example coverage action",
+  "type": "module",
+  "dependencies": {
+    "yaml": "2.8.1"
+  }
+}

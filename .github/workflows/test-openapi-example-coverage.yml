@@ -1,0 +1,60 @@
+name: test-openapi-example-coverage
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'openapi/example-coverage/**'
+      - 'openapi/test-fixtures/**'
+      - '.github/workflows/test-openapi-example-coverage.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'openapi/example-coverage/**'
+      - 'openapi/test-fixtures/**'
+      - '.github/workflows/test-openapi-example-coverage.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-openapi-example-coverage-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run example coverage action
+        id: coverage
+        uses: ./openapi/example-coverage
+        with:
+          spec-path: openapi/test-fixtures/example-coverage-pr.yaml
+          base-path: openapi/test-fixtures/example-coverage-base.yaml
+          comment: 'false'
+
+      - name: Run unit tests
+        run: node --test openapi/example-coverage/coverage.test.mjs
+
+      - name: Verify outputs
+        env:
+          HAS_CHANGES: ${{ steps.coverage.outputs.has-changes }}
+          COVERAGE_FILE: ${{ steps.coverage.outputs.coverage-file }}
+        run: |
+          if [ "${HAS_CHANGES}" != "true" ]; then
+            echo "::error::Expected has-changes=true, got '${HAS_CHANGES}'"
+            exit 1
+          fi
+          COUNT=$(jq '.endpoints | length' "${COVERAGE_FILE}")
+          if [ "${COUNT}" != "3" ]; then
+            echo "::error::Expected 3 operations in ${COVERAGE_FILE}, got ${COUNT}"
+            exit 1
+          fi
+          echo "Outputs verified: has-changes=${HAS_CHANGES}, ${COUNT} operations"
