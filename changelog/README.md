@@ -204,9 +204,9 @@ A note applies to the release versions it lists in `products[].versions`. The pu
 
 ### Label the pull request
 
-A pull request that only adds notes or amends must carry a skip label from `rules.create.exclude` in `changelog.yml`, for example `changelog:skip`. The notes and amends do change the release notes, but the pull request itself should not also get an entry of its own, and the skip label is what opts it out of that. Without one, the check fails and lists the labels that would satisfy it. A pull request that also changes anything else, such as an entry file or code, is not affected.
+A pull request that only adds notes or amends must carry a skip label from `rules.create.exclude` in `changelog.yml`, for example `changelog:skip`. The notes and amends do change the release notes, but the pull request itself should not also get an entry of its own, and the skip label is what opts it out of that. Without one, the check fails and lists the labels that would satisfy it. A pull request that has a type label but no skip label passes the `Validate labels` step and fails at `Validate changelog entries, notes and amends`; a pull request with no recognised label at all fails earlier, at `Validate labels`. A pull request that also changes anything else, such as an entry file or code, is not affected.
 
-A skip label does not bypass the validation of the note and amend files. The workflow checks the labels first, so a pull request with no valid label fails at that step, and its files are validated once the label is fixed.
+A skip label does not bypass the validation of the note and amend files. The workflow checks the labels first, so a pull request with no recognised label fails at that step, and its files are validated once the label is fixed.
 
 ### Amends
 
