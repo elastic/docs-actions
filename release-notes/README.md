@@ -95,4 +95,4 @@ The comment says either that the pull request will be part of the release notes,
 
 ## Notes and amends
 
-The `release-notes` check also validates the notes (`note-*.yml`) and amend files (`{parent}.amend-{N}.yaml`) a pull request adds, and its comment says where each note lands and what each amend changes. On a push, amends are uploaded in their own step that refuses to replace a published amend. See [Notes and amends](../changelog/README.md#notes-and-amends) for what is checked, where to commit the files, and how to create them.
+The `release-notes` check also validates the notes (`note-*.yml`) and amend files (`{parent}.amend-{N}.yaml`) a pull request adds, and its comment says where each note lands and what each amend changes. A pull request that only adds notes or amends must carry the configured skip label. On a push, amends are uploaded in their own step that refuses to replace a published amend. See [Notes and amends](../changelog/README.md#notes-and-amends) for what is checked, where to commit the files, and how to create them.
