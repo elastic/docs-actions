@@ -202,6 +202,10 @@ If your repository ignores `bundle.output_directory`, add an exception for the a
 
 A note applies to the release versions it lists in `products[].versions`. The pull request comment says, for each version, whether a bundle for that release is already published (after upload the scrubber attaches the note to it, unless that bundle is a legacy or hand-authored one) or not yet (the note ships when that release is bundled). A note needs no amend, and the pull request's type label does not apply to it.
 
+### Label the pull request
+
+A pull request that only adds notes or amends is not a change to the release notes, so it must carry a skip label from `rules.create.exclude` in `changelog.yml`, for example `changelog:skip`. Without one, the check fails and lists the labels that would satisfy it. A pull request that also changes anything else, such as an entry file or code, is not affected. The check validates the note and amend files whatever the labels are; the skip label only waives the type-label requirement.
+
 ### Amends
 
 An amend changes a published bundle and is validated before merge:
