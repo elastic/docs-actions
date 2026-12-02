@@ -26,7 +26,7 @@ const inProgress = { id: 42, user: { type: 'Bot' }, body: `${title}\n\n⏳ Build
 // 40 comments push the preview comment past the first page of 30.
 const busyPr = [...Array.from({ length: 40 }, (_, i) => ({ id: i, user: { type: 'User' }, body: 'lgtm' })), inProgress];
 
-async function runStep(stepName, { files = [], comments = [], previewLinks = '' }) {
+async function runStep(stepName, { files = [], comments = [], previewLinks = '', docsPath = 'docs', pathPattern = '' }) {
   const calls = [];
   const rest = {
     pulls: { listFiles: () => {} },
@@ -44,8 +44,8 @@ async function runStep(stepName, { files = [], comments = [], previewLinks = '' 
   Object.assign(process.env, {
     PR_NUMBER: '1',
     PATH_PREFIX: '/elastic/repo/pull/1',
-    DOCS_PATH: 'docs',
-    PATH_PATTERN: '',
+    DOCS_PATH: docsPath,
+    PATH_PATTERN: pathPattern,
     PREVIEW_LINKS: previewLinks,
   });
   const context = { repo: { owner: 'elastic', repo: 'repo' }, runId: 7 };
@@ -90,6 +90,20 @@ test('comment lists preview-links first, with escaped labels and raw destination
     `- [api/get%20started](<${previewUrl}/api/get%20started>)`,
     `- [api/\\<x\\>](<${previewUrl}/api/%3Cx%3E>)`,
     `- [docs/guide.md](<${previewUrl}/guide>)`,
+  ]);
+});
+
+test('comment strips the docs root when path-pattern lists several patterns', async () => {
+  const calls = await runStep('Comment on PR', {
+    files: ['docs/reference/page.md', 'docs/guide/index.md', 'notes/other.md'],
+    docsPath: '',
+    // A YAML block scalar, as a caller passes it, ends with a newline.
+    pathPattern: 'docs/**\noas_docs/output/**\n',
+  });
+  assert.deepEqual(calls[0].body.split('\n').slice(1), [
+    `- [docs/reference/page.md](<${previewUrl}/reference/page>)`,
+    `- [docs/guide/index.md](<${previewUrl}/guide>)`,
+    `- [notes/other.md](<${previewUrl}/notes/other>)`,
   ]);
 });
 
