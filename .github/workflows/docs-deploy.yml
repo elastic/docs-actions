@@ -729,14 +729,17 @@ jobs:
             const prNumber = parseInt(process.env.PR_NUMBER);
             const previewUrl = `https://docs-v3-preview.elastic.dev${process.env.PATH_PREFIX}`;
 
-            const rawDocsPath = process.env.DOCS_PATH
-              || (process.env.PATH_PATTERN || '').replace(/\/\*+$/, '')
-              || 'docs';
-            const docsRoot = rawDocsPath
-              .replace(/^\.\//, '')
-              .replace(/\/+$/, '');
-            const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const rootPattern = new RegExp(`^${escapeRegExp(docsRoot)}/`);
+            // path-pattern can hold one pattern per line; the folder of each is a docs root to strip.
+            const docsRoots = (process.env.DOCS_PATH
+                ? [process.env.DOCS_PATH]
+                : (process.env.PATH_PATTERN || 'docs').split('\n').map(p => p.trim().replace(/\/\*+$/, '')))
+              .map(p => p.replace(/^\.\//, '').replace(/\/+$/, ''))
+              .filter(Boolean)
+              .sort((a, b) => a.length - b.length);
+            const stripRoot = (file) => {
+              const root = docsRoots.find(r => file.startsWith(`${r}/`));
+              return root ? file.slice(root.length + 1) : file;
+            };
 
             const escapeMarkdown = (s) => s.replace(/([[\]()\\<>])/g, '\\$1');
             // <...> lets the destination hold spaces without re-encoding paths that are already encoded;
@@ -758,8 +761,7 @@ jobs:
                 .map(p => p.trim().replace(/^\/+|\/+$/g, ''))
                 .filter(Boolean)
                 .map(p => toLink(p, p)),
-              ...changedMdFiles.map(file => toLink(file, file
-                .replace(rootPattern, '')
+              ...changedMdFiles.map(file => toLink(file, stripRoot(file)
                 .replace(/(?:^|\/)index\.md$/, '')
                 .replace(/\.md$/, ''))),
             ];
