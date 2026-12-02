@@ -107,6 +107,15 @@ test('comment strips the docs root when path-pattern lists several patterns', as
   ]);
 });
 
+test('comment strips an explicit path as given, ignoring path-pattern', async () => {
+  const calls = await runStep('Comment on PR', {
+    files: ['generated/docs/page.md'],
+    docsPath: './generated/docs/',
+    pathPattern: 'docs/**\n',
+  });
+  assert.deepEqual(calls[0].body.split('\n').slice(1), [`- [generated/docs/page.md](<${previewUrl}/page>)`]);
+});
+
 test('comment says how many links were left out', async () => {
   const files = Array.from({ length: 100 }, (_, i) => `docs/page-${i}.md`);
   const calls = await runStep('Comment on PR', { files, previewLinks: 'a\nb\nc\nd\ne' });

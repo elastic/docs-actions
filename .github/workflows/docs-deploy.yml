@@ -730,9 +730,10 @@ jobs:
             const previewUrl = `https://docs-v3-preview.elastic.dev${process.env.PATH_PREFIX}`;
 
             // path-pattern can hold one pattern per line; the folder of each is a docs root to strip.
-            const docsRoots = (process.env.DOCS_PATH || process.env.PATH_PATTERN || 'docs')
-              .split('\n')
-              .map(p => p.trim().replace(/\/\*+$/, '').replace(/^\.\//, '').replace(/\/+$/, ''))
+            const docsRoots = (process.env.DOCS_PATH
+                ? [process.env.DOCS_PATH]
+                : (process.env.PATH_PATTERN || 'docs').split('\n').map(p => p.trim().replace(/\/\*+$/, '')))
+              .map(p => p.replace(/^\.\//, '').replace(/\/+$/, ''))
               .filter(Boolean)
               .sort((a, b) => a.length - b.length);
             const stripRoot = (file) => {
