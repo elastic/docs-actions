@@ -126,7 +126,9 @@ export function comparison (spec, pr, base, limit = MAX_LISTED) {
   const rows = [
     ['Cells covered', (c) => pct(found(all(c)), required(all(c)))],
     ...[['Request', 'With a request example'], ['Response', 'With a response example']]
-      .filter(([col]) => pr.columns.includes(col)).map(([col, label]) => [label, withExample(col)])
+      .filter(([col]) => pr.columns.includes(col)).map(([col, label]) => [label, withExample(col)]),
+    // Shows why the denominator moves when only cells become unsupported or lose their body.
+    ['Cells not counted (unsupported or no body)', (c) => String(all(c).reduce((n, e) => n + c.columns.filter(col => e.cells[col] == null).length, 0))]
   ]
   const lines = [
     marker(spec),
@@ -144,7 +146,8 @@ export function comparison (spec, pr, base, limit = MAX_LISTED) {
   const problems = findings(pr, base)
   if (changed.length === 0 && removed.length === 0) lines.push('No example coverage changes.', '')
   if (changed.length > 0) {
-    lines.push(`### ${changed.length} changed endpoint${changed.length === 1 ? '' : 's'}`, '',
+    // Collapsed, so the totals and findings stay visible on a pull request that changes many endpoints.
+    lines.push('<details>', `<summary><strong>${changed.length} changed endpoint${changed.length === 1 ? '' : 's'}</strong></summary>`, '',
       `| Endpoint | ${pr.columns.join(' | ')} |`, `| --- |${' --- |'.repeat(pr.columns.length)}`)
     for (const name of changed.slice(0, limit)) {
       const [e, before] = [pr.endpoints[name], base.endpoints[name]]
@@ -152,7 +155,7 @@ export function comparison (spec, pr, base, limit = MAX_LISTED) {
       lines.push(`| \`${name}\`${before == null ? ' (new)' : ''} | ${pr.columns.map(diff).join(' | ')} |`)
     }
     if (changed.length > limit) lines.push('', `…and ${changed.length - limit} more, see the job summary.`)
-    lines.push('')
+    lines.push('', '</details>', '')
   }
   if (removed.length > 0) {
     lines.push(`### ${removed.length} removed endpoint${removed.length === 1 ? '' : 's'}`, '', listed(removed.map(n => `\`${n}\``), limit).join(', '), '')

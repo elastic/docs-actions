@@ -136,3 +136,12 @@ test('namespace links match GitHub\'s heading anchors', () => {
   assert.ok(report.includes('[foo](#foo-1)'))
   assert.ok(report.includes('[Saved objects](#saved-objects)'))
 })
+
+test('the changed endpoints are collapsed, and cells not counted are totalled', () => {
+  const was = { columns: ['C#', 'Response'], endpoints: { a: { cells: { 'C#': 0, Response: 1 } } } }
+  const now = { columns: ['C#', 'Response'], endpoints: { a: { cells: { 'C#': null, Response: 1 } } } }
+  const body = comparison('s', now, was)
+  assert.ok(body.includes('<details>\n<summary><strong>1 changed endpoint</strong></summary>'))
+  assert.ok(body.includes('</details>'))
+  assert.ok(body.includes('| Cells not counted (unsupported or no body) | 0 | 1 |'))
+})
