@@ -3,7 +3,7 @@
 // Usage: node coverage.mjs --spec <spec or coverage.json> [--base <spec or coverage.json>]
 //          [--languages curl,Console] [--output <dir>]
 //
-// Writes coverage.json to --output. With --base it also writes comment.md (the
+// Writes coverage.json and report.md (the full report) to --output. With --base it also writes comment.md (the
 // pull request comment) and, inside GitHub Actions, prints annotations, appends
 // the comment to the job summary and sets the `has-changes` output.
 //
@@ -88,6 +88,7 @@ const pct = (n, d) => d === 0 ? 'n/a' : `${n}/${d} (${(100 * n / d).toFixed(1)}%
 const notApplicable = (col) => col === 'Request' || col === 'Response' ? 'no body' : 'unsupported'
 const cell = (e, col) => e.cells[col] == null ? notApplicable(col) : `${e.cells[col]}/1`
 const names = (c) => Object.keys(c.endpoints).sort()
+const all = (c) => Object.values(c.endpoints)
 
 // Endpoints that are new, or whose cells differ from the base, including in a column only one side has.
 export function changedEndpoints (pr, base) {
@@ -121,7 +122,6 @@ const listed = (items, limit) => items.length > limit ? [...items.slice(0, limit
 
 // The pull request comment.
 export function comparison (spec, pr, base, limit = MAX_LISTED) {
-  const all = (c) => Object.values(c.endpoints)
   const withExample = (col) => (c) => pct(all(c).filter(e => e.cells[col] === 1).length, all(c).filter(e => e.cells[col] != null).length)
   // A spec without a Request or Response column, like the Elasticsearch one, gets no row for it.
   const rows = [
@@ -166,6 +166,48 @@ export function comparison (spec, pr, base, limit = MAX_LISTED) {
   return limit !== Infinity && body.length > MAX_COMMENT ? `${body.slice(0, MAX_COMMENT)}\n\n…cut, see the job summary.` : body
 }
 
+// GitHub's heading anchor: lower case, spaces to hyphens, other punctuation dropped.
+const anchor = (heading) => heading.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '')
+
+// The full report: totals, then a section per namespace with a row per endpoint and its gaps.
+export function fullReport (spec, c) {
+  const byNamespace = new Map()
+  for (const name of names(c)) {
+    const ns = c.endpoints[name].namespace ?? '_untagged'
+    byNamespace.set(ns, [...(byNamespace.get(ns) ?? []), name])
+  }
+  const namespaces = [...byNamespace.keys()].sort()
+  const of = (list) => list.map(name => c.endpoints[name])
+  const lines = [
+    `# Example coverage: \`${spec}\``,
+    '',
+    'Each cell is found/required. "no body" means the operation has no request body, or no 2xx response with a body. "unsupported" means the client doesn\'t ship the endpoint. Neither is counted.',
+    '',
+    `**Total: ${pct(found(all(c)), required(all(c)))}**`,
+    '',
+    '| Namespace | Endpoints | Covered |',
+    '| --- | --- | --- |',
+    ...namespaces.map(ns => `| [${ns}](#${anchor(ns)}) | ${byNamespace.get(ns).length} | ${pct(found(of(byNamespace.get(ns))), required(of(byNamespace.get(ns))))} |`)
+  ]
+  for (const ns of namespaces) {
+    const list = byNamespace.get(ns)
+    lines.push('', `## ${ns}`, '', `| Endpoint | ${c.columns.join(' | ')} | Total |`, `| --- |${' --- |'.repeat(c.columns.length + 1)}`)
+    for (const name of list) {
+      const e = c.endpoints[name]
+      lines.push(`| \`${name}\` | ${c.columns.map(col => cell(e, col)).join(' | ')} | ${found([e])}/${required([e])} |`)
+    }
+    lines.push('', `Section total: ${found(of(list))}/${required(of(list))}`)
+    const gaps = (pick) => list.map(name => [name, c.columns.filter(col => pick(c.endpoints[name].cells[col], col))]).filter(([, cols]) => cols.length > 0)
+      .map(([name, cols]) => `\`${name}\` (${cols.join(', ')})`)
+    const reasons = [
+      ['Missing examples', gaps(v => v === 0)],
+      ['Unsupported by the client, not counted', gaps((v, col) => v == null && notApplicable(col) === 'unsupported')]
+    ].filter(([, list]) => list.length > 0)
+    if (reasons.length > 0) lines.push('', `Gaps in ${ns}:`, '', ...reasons.map(([reason, list]) => `- ${reason}: ${list.join(', ')}`))
+  }
+  return lines.join('\n') + '\n'
+}
+
 // A GitHub Actions warning on the operation; `location` is file#Lline.
 export function annotation ({ location, message }) {
   const [file, line] = (location ?? '').split('#L')
@@ -180,6 +222,7 @@ function run () {
   const pr = load(values.spec, languages)
   mkdirSync(values.output, { recursive: true })
   writeFileSync(join(values.output, 'coverage.json'), JSON.stringify(pr, null, 2) + '\n')
+  writeFileSync(join(values.output, 'report.md'), fullReport(values.spec, pr))
   if (values.base == null) return
 
   const base = load(values.base, languages)

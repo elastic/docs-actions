@@ -11,6 +11,7 @@ Report which operations of an OpenAPI spec have code samples, request examples a
 | `spec-path`    | Repo-relative path to the OpenAPI spec (JSON or YAML), or to a coverage.json another tool wrote                                                                                                                                                                                                                                                  | `true`   | ` `                   |
 | `base-path`    | Repo-relative path to the same spec on the base branch, or to its coverage.json. When set, the action compares the two: it adds warnings on the operations that lose or lack examples, writes the comparison to the job summary, and comments on the pull request. A missing file counts as an empty spec, for a spec the pull request adds.<br> | `false`  | ` `                   |
 | `languages`    | Comma-separated x-codeSamples languages that every operation needs, matched case-insensitively                                                                                                                                                                                                                                                   | `false`  | `curl,Console`        |
+| `report-path`  | Repo-relative path to write the full report to (Markdown): totals, then a section per namespace with a row per operation and its gaps. For example, to commit it with the spec.<br>                                                                                                                                                              | `false`  | ` `                   |
 | `comment`      | Post or update a pull request comment when the coverage changes. Skipped for pull requests from forks.                                                                                                                                                                                                                                           | `false`  | `true`                |
 | `github-token` | GitHub token with pull-requests: write, for the comment                                                                                                                                                                                                                                                                                          | `false`  | `${{ github.token }}` |
 <!--/inputs-->
@@ -20,6 +21,7 @@ Report which operations of an OpenAPI spec have code samples, request examples a
 | Name            | Description                                                                                                                             |
 |-----------------|-----------------------------------------------------------------------------------------------------------------------------------------|
 | `coverage-file` | Path to coverage.json: the columns and, per operation, its namespace, location and cells (1, 0, or null when the column does not apply) |
+| `report-file`   | Path to the full report (Markdown)                                                                                                      |
 | `has-changes`   | Whether the pull request changes the coverage (only set with base-path)                                                                 |
 <!--/outputs-->
 
@@ -66,6 +68,19 @@ jobs:
           spec-path: oas_docs/output/kibana.yaml
           base-path: base/oas_docs/output/kibana.yaml
 ```
+
+### Full report
+
+The action always writes a full report: the totals, a table of namespaces, and a section per namespace with a row per operation, its total and its gaps. `report-file` points at it. With `report-path`, the action also copies it into the repository, for example to commit it next to the spec and keep a readable history:
+
+```yaml
+      - uses: elastic/docs-actions/openapi/example-coverage@v1
+        with:
+          spec-path: oas_docs/output/kibana.yaml
+          report-path: oas_docs/output/example-coverage.md
+```
+
+Without `base-path`, the action only measures the spec: no comparison, warnings or comment.
 
 ### Other spec formats
 
