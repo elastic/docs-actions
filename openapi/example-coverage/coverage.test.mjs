@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { annotation, changedEndpoints, comparison, findings, fromOpenApi, hasChanges, load, marker, removedEndpoints } from './coverage.mjs'
+import { annotation, changedEndpoints, comparison, findings, fromOpenApi, fullReport, hasChanges, load, marker, removedEndpoints } from './coverage.mjs'
 
 const fixtures = new URL('../test-fixtures/', import.meta.url)
 const spec = (name) => fromOpenApi(readFileSync(new URL(name, fixtures), 'utf8'), `openapi/test-fixtures/${name}`, ['curl', 'Console'])
@@ -108,4 +108,31 @@ test('a column only the base has is a change', () => {
   const now = { columns: ['Response'], endpoints: { a: { cells: { Response: 1 } } } }
   assert.deepEqual(changedEndpoints(now, was), ['a'])
   assert.ok(hasChanges(now, was))
+})
+
+test('the full report has a section per namespace with totals and gaps', () => {
+  const c = {
+    columns: ['curl', 'C#', 'Response'],
+    endpoints: {
+      search: { namespace: '_global', cells: { curl: 1, 'C#': 1, Response: 0 } },
+      'cat.help': { namespace: 'cat', cells: { curl: 1, 'C#': null, Response: null } },
+      'GET /a': { namespace: 'Saved objects', cells: { curl: 0, 'C#': 0, Response: 1 } }
+    }
+  }
+  const report = fullReport('spec.json', c)
+  assert.ok(report.includes('**Total: 4/7 (57.1%)**'))
+  assert.ok(report.includes('| [Saved objects](#saved-objects) | 1 | 1/3 (33.3%) |'))
+  assert.ok(report.includes('| `cat.help` | 1/1 | unsupported | no body | 1/1 |'))
+  assert.ok(report.includes('Gaps in _global:\n\n- Missing examples: `search` (Response)'))
+  assert.ok(report.includes('- Unsupported by the client, not counted: `cat.help` (C#)'))
+  assert.ok(!report.includes('`cat.help` (C#, Response)'))
+})
+
+test('namespace links match GitHub\'s heading anchors', () => {
+  const ns = (namespace) => ({ namespace, cells: { curl: 1 } })
+  const report = fullReport('s', { columns: ['curl'], endpoints: { a: ns('Café'), b: ns('Foo'), c: ns('foo'), d: ns('Saved objects') } })
+  assert.ok(report.includes('[Café](#café)'))
+  assert.ok(report.includes('[Foo](#foo)'))
+  assert.ok(report.includes('[foo](#foo-1)'))
+  assert.ok(report.includes('[Saved objects](#saved-objects)'))
 })

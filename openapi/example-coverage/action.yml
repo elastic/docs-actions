@@ -21,6 +21,12 @@ inputs:
     description: 'Comma-separated x-codeSamples languages that every operation needs, matched case-insensitively'
     required: false
     default: 'curl,Console'
+  report-path:
+    description: >
+      Repo-relative path to write the full report to (Markdown): totals, then a section per namespace with a row per
+      operation and its gaps. For example, to commit it with the spec.
+    required: false
+    default: ''
   comment:
     description: 'Post or update a pull request comment when the coverage changes. Skipped for pull requests from forks.'
     required: false
@@ -34,6 +40,9 @@ outputs:
   coverage-file:
     description: 'Path to coverage.json: the columns and, per operation, its namespace, location and cells (1, 0, or null when the column does not apply)'
     value: ${{ steps.coverage.outputs.coverage-file }}
+  report-file:
+    description: 'Path to the full report (Markdown)'
+    value: ${{ steps.coverage.outputs.report-file }}
   has-changes:
     description: 'Whether the pull request changes the coverage (only set with base-path)'
     value: ${{ steps.coverage.outputs.has-changes }}
@@ -46,11 +55,13 @@ runs:
       env:
         SPEC_PATH: ${{ inputs.spec-path }}
         BASE_PATH: ${{ inputs.base-path }}
+        REPORT_PATH: ${{ inputs.report-path }}
       run: |
         set -euo pipefail
         source "${GITHUB_ACTION_PATH}/../../scripts/validate-inputs.sh"
         validate_path "$SPEC_PATH" "spec-path"
         validate_path "$BASE_PATH" "base-path"
+        validate_path "$REPORT_PATH" "report-path"
         if [ ! -f "${SPEC_PATH}" ]; then
           echo "::error::spec-path not found: ${SPEC_PATH}"
           exit 1
@@ -74,6 +85,7 @@ runs:
         SPEC_PATH: ${{ inputs.spec-path }}
         BASE_PATH: ${{ inputs.base-path }}
         LANGUAGES: ${{ inputs.languages }}
+        REPORT_PATH: ${{ inputs.report-path }}
       run: |
         set -euo pipefail
         # One directory per run, so a job that checks several specs keeps each coverage-file.
@@ -83,7 +95,12 @@ runs:
           args+=(--base "${BASE_PATH}")
         fi
         node "${{ github.action_path }}/coverage.mjs" "${args[@]}"
+        if [ -n "${REPORT_PATH}" ]; then
+          mkdir -p "$(dirname "${REPORT_PATH}")"
+          cp "${OUTPUT}/report.md" "${REPORT_PATH}"
+        fi
         echo "coverage-file=${OUTPUT}/coverage.json" >> "$GITHUB_OUTPUT"
+        echo "report-file=${OUTPUT}/report.md" >> "$GITHUB_OUTPUT"
         echo "comment-file=${OUTPUT}/comment.md" >> "$GITHUB_OUTPUT"
 
     # Same find-by-marker, update-or-create pattern as the docs preview comment. A fork's token can't comment.

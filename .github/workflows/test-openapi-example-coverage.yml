@@ -38,6 +38,7 @@ jobs:
         with:
           spec-path: openapi/test-fixtures/example-coverage-pr.yaml
           base-path: openapi/test-fixtures/example-coverage-base.yaml
+          report-path: example-coverage-report/report.md
           comment: 'false'
 
       - name: Run unit tests
@@ -57,4 +58,8 @@ jobs:
             echo "::error::Expected 3 operations in ${COVERAGE_FILE}, got ${COUNT}"
             exit 1
           fi
-          echo "Outputs verified: has-changes=${HAS_CHANGES}, ${COUNT} operations"
+          if ! grep -q '^## things$' example-coverage-report/report.md; then
+            echo "::error::Expected a things section in the report at report-path"
+            exit 1
+          fi
+          echo "Outputs verified: has-changes=${HAS_CHANGES}, ${COUNT} operations, report written"
