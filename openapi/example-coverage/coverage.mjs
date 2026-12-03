@@ -13,8 +13,7 @@
 // can use the comparison.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LineCounter, parseDocument } from 'yaml'
 
@@ -171,11 +170,7 @@ const anchor = (heading) => heading.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\- 
 
 // The full report: totals, then a section per namespace with a row per endpoint and its gaps.
 export function fullReport (spec, c) {
-  const byNamespace = new Map()
-  for (const name of names(c)) {
-    const ns = c.endpoints[name].namespace ?? '_untagged'
-    byNamespace.set(ns, [...(byNamespace.get(ns) ?? []), name])
-  }
+  const byNamespace = Map.groupBy(names(c), name => c.endpoints[name].namespace ?? '_untagged')
   const namespaces = [...byNamespace.keys()].sort()
   const of = (list) => list.map(name => c.endpoints[name])
   const title = `Example coverage: \`${spec}\``
@@ -240,4 +235,5 @@ function run () {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `has-changes=${hasChanges(pr, base)}\n`)
 }
 
-if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) run()
+// Node 24+, which the action sets up.
+if (import.meta.main) run()
