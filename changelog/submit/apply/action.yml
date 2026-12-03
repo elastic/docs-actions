@@ -53,7 +53,7 @@ runs:
     # trusting upstream correctness.
     - name: Checkout PR branch
       if: steps.meta.outputs.should-commit == 'true' && steps.meta.outputs.is-fork != 'true'
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         repository: ${{ steps.meta.outputs.head-repo }}
         ref: ${{ steps.meta.outputs.head-sha }}

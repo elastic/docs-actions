@@ -36,14 +36,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout local Vale rules
         if: matrix.use_local_styles == 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: elastic/vale-rules
           path: vale-rules
@@ -144,7 +144,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -166,13 +166,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout local Vale rules
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: elastic/vale-rules
           path: vale-rules
@@ -215,13 +215,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout local Vale rules
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: elastic/vale-rules
           path: vale-rules
@@ -267,13 +267,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout local Vale rules
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: elastic/vale-rules
           path: vale-rules
@@ -321,7 +321,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -369,13 +369,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Checkout local Vale rules
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: elastic/vale-rules
           path: vale-rules
@@ -491,7 +491,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
