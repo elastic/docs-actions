@@ -4,6 +4,6 @@
   "description": "Pinned dependencies for the OpenAPI example coverage action",
   "type": "module",
   "dependencies": {
-    "yaml": "2.8.1"
+    "yaml": "2.9.1"
   }
 }
