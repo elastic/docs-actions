@@ -30,7 +30,7 @@ test('compares a pull request with its base', () => {
   ])
   const body = comparison('kibana.yaml', pr, base)
   assert.ok(body.startsWith(marker('kibana.yaml')))
-  assert.ok(body.includes('| `GET /things` | 1/1 | 1/1 → **0/1** | 0/0 | 1/1 |'))
+  assert.ok(body.includes('| `GET /things` | 1/1 | 1/1 → **0/1** | no body | 1/1 |'))
   assert.ok(body.includes('| `PUT /new` (new) |'))
   assert.ok(body.includes('### 1 removed endpoint\n\n`GET /old`'))
   assert.ok(comparison('kibana.yaml', base, base).includes('No example coverage changes.'))
@@ -52,4 +52,9 @@ test('loads a coverage.json, and a missing file as an empty spec', () => {
   assert.equal(es.endpoints.search.location, 'specification/_global/search/SearchRequest.ts#L1')
   assert.deepEqual(load('/no/such/spec.yaml', ['curl']).endpoints, {})
   assert.throws(() => load(new URL('example-coverage-bad-version.json', fixtures).pathname, []), /unsupported coverage.json version/)
+})
+
+test('a null language cell reads as unsupported', () => {
+  const es = { columns: ['C#', 'Response'], endpoints: { 'cat.count': { location: 'a.ts#L1', cells: { 'C#': null, Response: 1 } } } }
+  assert.ok(comparison('es', es, { columns: es.columns, endpoints: {} }).includes('| `cat.count` (new) | unsupported | 1/1 |'))
 })

@@ -81,4 +81,4 @@ jobs:
 }
 ```
 
-A cell is `1`, `0`, or `null` when the column doesn't apply; `location` is `file#Lline`. This lets a repository whose source isn't OpenAPI, like the Elasticsearch specification, use the same comparison and comment.
+A cell is `1`, `0`, or `null` when the column doesn't apply; `location` is `file#Lline`. The comment shows a `null` language cell as "unsupported" (the client doesn't ship the endpoint), and a `null` Request or Response cell as "no body". This lets a repository whose source isn't OpenAPI, like the Elasticsearch specification, use the same comparison and comment.

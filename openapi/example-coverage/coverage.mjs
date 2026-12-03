@@ -76,7 +76,10 @@ const applicable = (e) => Object.entries(e.cells).filter(([, v]) => v != null)
 const found = (es) => es.reduce((n, e) => n + applicable(e).filter(([, v]) => v === 1).length, 0)
 const required = (es) => es.reduce((n, e) => n + applicable(e).length, 0)
 const pct = (n, d) => d === 0 ? 'n/a' : `${n}/${d} (${(100 * n / d).toFixed(1)}%)`
-const cell = (e, col) => e.cells[col] == null ? '0/0' : `${e.cells[col]}/1`
+// A null Request or Response cell means there is no body to show; a null language cell, from a
+// coverage.json like the Elasticsearch one, means the client doesn't ship the endpoint.
+const notApplicable = (col) => col === 'Request' || col === 'Response' ? 'no body' : 'unsupported'
+const cell = (e, col) => e.cells[col] == null ? notApplicable(col) : `${e.cells[col]}/1`
 const names = (c) => Object.keys(c.endpoints).sort()
 
 // Endpoints that are new, or whose cells differ from the base.
@@ -123,6 +126,8 @@ export function comparison (spec, pr, base, limit = MAX_LISTED) {
     '| Endpoints | Base | This PR |',
     '| --- | --- | --- |',
     ...['Cells covered', 'With a request example', 'With a response example'].map((label, i) => `| ${label} | ${b[i]} | ${p[i]} |`),
+    '',
+    'Each cell is found/required. "no body" means the operation has no request body, or no 2xx response with a body. "unsupported" means the client doesn\'t ship the endpoint. Neither is counted.',
     ''
   ]
   const changed = changedEndpoints(pr, base)
