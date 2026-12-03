@@ -4,7 +4,7 @@
   "endpoints": {
     "search": {
       "namespace": "_global",
-      "requestLocation": "specification/_global/search/SearchRequest.ts#L1",
+      "location": "specification/_global/search/SearchRequest.ts#L1",
       "cells": { "curl": 1, "Response": 1 }
     }
   }

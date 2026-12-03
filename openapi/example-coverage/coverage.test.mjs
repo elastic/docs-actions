@@ -58,3 +58,10 @@ test('a null language cell reads as unsupported', () => {
   const es = { columns: ['C#', 'Response'], endpoints: { 'cat.count': { location: 'a.ts#L1', cells: { 'C#': null, Response: 1 } } } }
   assert.ok(comparison('es', es, { columns: es.columns, endpoints: {} }).includes('| `cat.count` (new) | unsupported | 1/1 |'))
 })
+
+test('a spec without a Request column gets no request example row', () => {
+  const es = { columns: ['C#', 'Response'], endpoints: { 'cat.count': { location: 'a.ts#L1', cells: { 'C#': 1, Response: 0 } } } }
+  const body = comparison('es', es, es)
+  assert.ok(!body.includes('With a request example'))
+  assert.ok(body.includes('| With a response example | 0/1 (0.0%) | 0/1 (0.0%) |'))
+})

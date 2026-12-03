@@ -64,11 +64,11 @@ export function fromOpenApi (text, specPath, languages) {
 export function load (path, languages) {
   if (!existsSync(path)) return { version: VERSION, columns: [...languages, 'Request', 'Response'], endpoints: {} }
   const text = readFileSync(path, 'utf8')
-  const json = parseDocument(text).toJS()
+  // A coverage.json is JSON; trying JSON first parses a YAML spec only once.
+  let json = null
+  try { json = JSON.parse(text) } catch {}
   if (json?.version == null) return fromOpenApi(text, path, languages)
   if (json.version !== VERSION) throw new Error(`${path}: unsupported coverage.json version ${json.version}`)
-  // The Elasticsearch specification has a request and a response location: the request one is where examples go.
-  for (const e of Object.values(json.endpoints)) e.location ??= e.requestLocation
   return json
 }
 
@@ -113,19 +113,20 @@ const listed = (items, limit) => items.length > limit ? [...items.slice(0, limit
 // The pull request comment.
 export function comparison (spec, pr, base, limit = MAX_LISTED) {
   const all = (c) => Object.values(c.endpoints)
-  const totals = (c) => [
-    pct(found(all(c)), required(all(c))),
-    pct(all(c).filter(e => e.cells.Request === 1).length, all(c).filter(e => e.cells.Request != null).length),
-    pct(all(c).filter(e => e.cells.Response === 1).length, all(c).filter(e => e.cells.Response != null).length)
+  const withExample = (col) => (c) => pct(all(c).filter(e => e.cells[col] === 1).length, all(c).filter(e => e.cells[col] != null).length)
+  // A spec without a Request or Response column, like the Elasticsearch one, gets no row for it.
+  const rows = [
+    ['Cells covered', (c) => pct(found(all(c)), required(all(c)))],
+    ...[['Request', 'With a request example'], ['Response', 'With a response example']]
+      .filter(([col]) => pr.columns.includes(col)).map(([col, label]) => [label, withExample(col)])
   ]
-  const [b, p] = [totals(base), totals(pr)]
   const lines = [
     marker(spec),
     `## Example coverage: \`${spec}\``,
     '',
     '| Endpoints | Base | This PR |',
     '| --- | --- | --- |',
-    ...['Cells covered', 'With a request example', 'With a response example'].map((label, i) => `| ${label} | ${b[i]} | ${p[i]} |`),
+    ...rows.map(([label, total]) => `| ${label} | ${total(base)} | ${total(pr)} |`),
     '',
     'Each cell is found/required. "no body" means the operation has no request body, or no 2xx response with a body. "unsupported" means the client doesn\'t ship the endpoint. Neither is counted.',
     ''
