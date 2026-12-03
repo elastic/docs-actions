@@ -1,0 +1,39 @@
+openapi: 3.0.3
+info:
+  title: Example coverage base
+  version: '1'
+paths:
+  /things:
+    get:
+      tags: [things]
+      x-codeSamples:
+        - lang: curl
+          source: curl localhost/things
+        - lang: Console
+          source: GET /things
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              example: { things: [] }
+    post:
+      tags: [things]
+      requestBody:
+        $ref: '#/components/requestBodies/Thing'
+      responses:
+        '204':
+          description: Created
+  /old:
+    get:
+      responses:
+        '200':
+          description: OK
+components:
+  requestBodies:
+    Thing:
+      content:
+        application/json:
+          examples:
+            simple:
+              value: { name: a }
