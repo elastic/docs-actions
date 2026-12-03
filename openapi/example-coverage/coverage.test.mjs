@@ -65,3 +65,32 @@ test('a spec without a Request column gets no request example row', () => {
   assert.ok(!body.includes('With a request example'))
   assert.ok(body.includes('| With a response example | 0/1 (0.0%) | 0/1 (0.0%) |'))
 })
+
+test('follows shared path items and $ref chains', () => {
+  const c = fromOpenApi(JSON.stringify({
+    paths: { '/things': { $ref: '#/components/pathItems/Things' } },
+    components: {
+      pathItems: { Things: { post: { requestBody: { $ref: '#/components/requestBodies/A' }, responses: { 200: { $ref: '#/components/responses/A' } } } } },
+      requestBodies: { A: { $ref: '#/components/requestBodies/B' }, B: { content: { 'application/json': { example: {} } } } },
+      responses: { A: { $ref: '#/components/responses/B' }, B: { content: { 'application/json': { example: {} } } } }
+    }
+  }), 'spec.json', [])
+  assert.deepEqual(c.endpoints['POST /things'], { namespace: '_untagged', location: 'spec.json#L1', cells: { Request: 1, Response: 1 } })
+  // A cycle stops instead of looping.
+  assert.deepEqual(fromOpenApi('paths: { /a: { $ref: "#/paths/~1a" } }', 'spec.yaml', []).endpoints, {})
+})
+
+test('a cell that starts to apply without an example is a finding', () => {
+  const was = { columns: ['C#', 'Request'], endpoints: { a: { cells: { 'C#': null, Request: null } } } }
+  const now = { columns: ['C#', 'Request'], endpoints: { a: { cells: { 'C#': 0, Request: 0 } } } }
+  assert.deepEqual(findings(now, was).map(f => f.message), ['`a` has no C#, Request examples'])
+})
+
+test('the comment stays under GitHub\'s size limit', () => {
+  const endpoints = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`GET /${'x'.repeat(300)}/${i}`, { cells: { curl: 0 } }]))
+  const big = { columns: ['curl'], endpoints }
+  const empty = { columns: ['curl'], endpoints: {} }
+  assert.ok(comparison('s', big, empty).length < 65536)
+  assert.ok(comparison('s', big, empty).endsWith('…cut, see the job summary.'))
+  assert.ok(comparison('s', big, empty, Infinity).length > 65536)
+})

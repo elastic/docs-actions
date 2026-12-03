@@ -21,6 +21,8 @@ import { LineCounter, parseDocument } from 'yaml'
 export const VERSION = 1
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']
 const MAX_LISTED = 100 // keeps the comment under GitHub's size limit
+const MAX_COMMENT = 65000 // GitHub rejects a comment over 65,536 characters
+const MAX_REF_HOPS = 20 // stops a $ref cycle
 
 export const marker = (spec) => `<!-- openapi-example-coverage: ${spec} -->`
 
@@ -30,18 +32,21 @@ export function fromOpenApi (text, specPath, languages) {
   const lineCounter = new LineCounter()
   const doc = parseDocument(text, { lineCounter })
   const root = doc.toJS() ?? {}
-  // Follows a local $ref, as bundled specs keep shared request bodies and responses in components.
-  const deref = (obj) => typeof obj?.$ref === 'string' && obj.$ref.startsWith('#/')
-    ? obj.$ref.slice(2).split('/').reduce((o, k) => o?.[k.replace(/~1/g, '/').replace(/~0/g, '~')], root)
-    : obj
+  // Follows local $refs, as bundled specs keep shared path items, request bodies and responses in components.
+  const deref = (obj) => {
+    for (let hops = 0; hops < MAX_REF_HOPS && typeof obj?.$ref === 'string' && obj.$ref.startsWith('#/'); hops++) {
+      obj = obj.$ref.slice(2).split('/').reduce((o, k) => o?.[k.replace(/~1/g, '/').replace(/~0/g, '~')], root)
+    }
+    return obj
+  }
   const hasExample = (content) => Object.values(content ?? {}).some(media => media?.example !== undefined || Object.keys(media?.examples ?? {}).length > 0)
 
   const endpoints = {}
   for (const pathPair of doc.get('paths')?.items ?? []) {
     const path = String(pathPair.key.value)
-    for (const opPair of pathPair.value?.items ?? []) {
-      const method = String(opPair.key.value)
-      const op = root.paths[path][method]
+    // An operation in a shared path item has no line under this path: point at the path instead.
+    const offsets = Object.fromEntries((pathPair.value?.items ?? []).map(p => [String(p.key.value), p.key.range[0]]))
+    for (const [method, op] of Object.entries(deref(root.paths[path]) ?? {})) {
       if (!METHODS.includes(method) || op?.['x-internal'] === true) continue
       const samples = (op['x-codeSamples'] ?? op['x-code-samples'] ?? []).map(s => String(s.lang ?? '').toLowerCase())
       const requestBody = deref(op.requestBody)
@@ -52,7 +57,7 @@ export function fromOpenApi (text, specPath, languages) {
       cells.Response = ok.every(r => r?.content == null) ? null : ok.some(r => hasExample(r.content)) ? 1 : 0
       endpoints[`${method.toUpperCase()} ${path}`] = {
         namespace: op.tags?.[0] ?? '_untagged',
-        location: `${specPath}#L${lineCounter.linePos(opPair.key.range[0]).line}`,
+        location: `${specPath}#L${lineCounter.linePos(offsets[method] ?? pathPair.key.range[0]).line}`,
         cells
       }
     }
@@ -92,16 +97,17 @@ export function changedEndpoints (pr, base) {
 
 export const removedEndpoints = (pr, base) => names(base).filter(name => pr.endpoints[name] == null)
 
-// Gaps the pull request adds: missing examples on a new endpoint, and examples an endpoint loses.
+// Gaps the pull request adds: missing examples where the base had none to give (a new endpoint, or a
+// cell that didn't apply, like a new request body), and examples an endpoint loses.
 export function findings (pr, base) {
   const out = []
   for (const name of names(pr)) {
     const e = pr.endpoints[name]
-    const before = base.endpoints[name]
-    const missing = pr.columns.filter(col => e.cells[col] === 0 && (before == null || before.cells[col] === 1))
-    if (missing.length === 0) continue
-    const message = before == null ? `\`${name}\` has no ${missing.join(', ')} examples` : `\`${name}\` lost its ${missing.join(', ')} examples`
-    out.push({ location: e.location, message })
+    const was = (col) => base.endpoints[name]?.cells[col]
+    const lacking = pr.columns.filter(col => e.cells[col] === 0 && was(col) == null)
+    const lost = pr.columns.filter(col => e.cells[col] === 0 && was(col) === 1)
+    if (lacking.length > 0) out.push({ location: e.location, message: `\`${name}\` has no ${lacking.join(', ')} examples` })
+    if (lost.length > 0) out.push({ location: e.location, message: `\`${name}\` lost its ${lost.join(', ')} examples` })
   }
   return out
 }
@@ -152,7 +158,9 @@ export function comparison (spec, pr, base, limit = MAX_LISTED) {
   if (problems.length > 0) {
     lines.push(`### ${problems.length} finding${problems.length === 1 ? '' : 's'}`, '', ...listed(problems.map(f => `:warning: ${f.message}`), limit).map(l => `- ${l}`), '')
   }
-  return lines.join('\n')
+  const body = lines.join('\n')
+  // Long operation paths can still go over the limit: the job summary has everything.
+  return limit !== Infinity && body.length > MAX_COMMENT ? `${body.slice(0, MAX_COMMENT)}\n\n…cut, see the job summary.` : body
 }
 
 // A GitHub Actions warning on the operation; `location` is file#Lline.

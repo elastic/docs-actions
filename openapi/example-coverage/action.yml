@@ -74,7 +74,8 @@ runs:
         LANGUAGES: ${{ inputs.languages }}
       run: |
         set -euo pipefail
-        OUTPUT="${RUNNER_TEMP}/example-coverage"
+        # One directory per run, so a job that checks several specs keeps each coverage-file.
+        OUTPUT="$(mktemp -d "${RUNNER_TEMP}/example-coverage-XXXXXX")"
         args=(--spec "${SPEC_PATH}" --languages "${LANGUAGES}" --output "${OUTPUT}")
         if [ -n "${BASE_PATH}" ]; then
           args+=(--base "${BASE_PATH}")
@@ -102,7 +103,8 @@ runs:
           const { owner, repo } = context.repo;
           const issue_number = context.payload.pull_request.number;
           const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
-          const existing = comments.find(c => (c.body || '').startsWith(marker));
+          // Only a bot's comment: anyone can post one that starts with the marker.
+          const existing = comments.find(c => c.user?.type === 'Bot' && (c.body || '').startsWith(marker));
           // Keep an earlier comment current, but don't start one for a pull request that changes nothing.
           if (existing) {
             if (existing.body !== body) {
