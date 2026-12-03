@@ -103,8 +103,12 @@ runs:
           const { owner, repo } = context.repo;
           const issue_number = context.payload.pull_request.number;
           const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
-          // Only a bot's comment: anyone can post one that starts with the marker.
-          const existing = comments.find(c => c.user?.type === 'Bot' && (c.body || '').startsWith(marker));
+          // Only the token's own comment: anyone can post one that starts with the marker. An app or
+          // Actions token can't read its own user, so it falls back to any bot.
+          let login = null;
+          try { login = (await github.rest.users.getAuthenticated()).data.login; } catch {}
+          const ours = (c) => login ? c.user?.login === login : c.user?.type === 'Bot';
+          const existing = comments.find(c => ours(c) && (c.body || '').startsWith(marker));
           // Keep an earlier comment current, but don't start one for a pull request that changes nothing.
           if (existing) {
             if (existing.body !== body) {

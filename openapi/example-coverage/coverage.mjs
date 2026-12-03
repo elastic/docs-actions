@@ -46,7 +46,9 @@ export function fromOpenApi (text, specPath, languages) {
     const path = String(pathPair.key.value)
     // An operation in a shared path item has no line under this path: point at the path instead.
     const offsets = Object.fromEntries((pathPair.value?.items ?? []).map(p => [String(p.key.value), p.key.range[0]]))
-    for (const [method, op] of Object.entries(deref(root.paths[path]) ?? {})) {
+    // A path item can reference a shared one and still define its own operations.
+    const item = root.paths[path]
+    for (const [method, op] of Object.entries({ ...deref(item), ...item })) {
       if (!METHODS.includes(method) || op?.['x-internal'] === true) continue
       const samples = (op['x-codeSamples'] ?? op['x-code-samples'] ?? []).map(s => String(s.lang ?? '').toLowerCase())
       const requestBody = deref(op.requestBody)
@@ -87,11 +89,12 @@ const notApplicable = (col) => col === 'Request' || col === 'Response' ? 'no bod
 const cell = (e, col) => e.cells[col] == null ? notApplicable(col) : `${e.cells[col]}/1`
 const names = (c) => Object.keys(c.endpoints).sort()
 
-// Endpoints that are new, or whose cells differ from the base.
+// Endpoints that are new, or whose cells differ from the base, including in a column only one side has.
 export function changedEndpoints (pr, base) {
+  const columns = [...new Set([...pr.columns, ...base.columns])]
   return names(pr).filter(name => {
     const before = base.endpoints[name]
-    return before == null || pr.columns.some(col => before.cells[col] !== pr.endpoints[name].cells[col])
+    return before == null || columns.some(col => before.cells[col] !== pr.endpoints[name].cells[col])
   })
 }
 

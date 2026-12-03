@@ -94,3 +94,18 @@ test('the comment stays under GitHub\'s size limit', () => {
   assert.ok(comparison('s', big, empty).endsWith('…cut, see the job summary.'))
   assert.ok(comparison('s', big, empty, Infinity).length > 65536)
 })
+
+test('a path item keeps its own operations next to a $ref', () => {
+  const c = fromOpenApi(JSON.stringify({
+    paths: { '/things': { $ref: '#/components/pathItems/Things', post: { responses: {} } } },
+    components: { pathItems: { Things: { get: { responses: {} } } } }
+  }), 'spec.json', [])
+  assert.deepEqual(Object.keys(c.endpoints).sort(), ['GET /things', 'POST /things'])
+})
+
+test('a column only the base has is a change', () => {
+  const was = { columns: ['curl', 'Response'], endpoints: { a: { cells: { curl: 0, Response: 1 } } } }
+  const now = { columns: ['Response'], endpoints: { a: { cells: { Response: 1 } } } }
+  assert.deepEqual(changedEndpoints(now, was), ['a'])
+  assert.ok(hasChanges(now, was))
+})
