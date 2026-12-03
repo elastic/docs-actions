@@ -166,8 +166,8 @@ export function comparison (spec, pr, base, limit = MAX_LISTED) {
   return limit !== Infinity && body.length > MAX_COMMENT ? `${body.slice(0, MAX_COMMENT)}\n\n…cut, see the job summary.` : body
 }
 
-// GitHub's heading anchor: lower case, spaces to hyphens, other punctuation dropped.
-const anchor = (heading) => heading.toLowerCase().replace(/ /g, '-').replace(/[^\w-]/g, '')
+// GitHub's heading anchor: lower case, punctuation dropped (letters in any script stay), spaces to hyphens.
+const anchor = (heading) => heading.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\- ]/gu, '').replace(/ /g, '-')
 
 // The full report: totals, then a section per namespace with a row per endpoint and its gaps.
 export function fullReport (spec, c) {
@@ -178,8 +178,16 @@ export function fullReport (spec, c) {
   }
   const namespaces = [...byNamespace.keys()].sort()
   const of = (list) => list.map(name => c.endpoints[name])
+  const title = `Example coverage: \`${spec}\``
+  // GitHub suffixes a repeated anchor with -1, -2…, counting every heading above it.
+  const seen = new Map([[anchor(title), 1]])
+  const anchors = new Map(namespaces.map(ns => {
+    const n = seen.get(anchor(ns)) ?? 0
+    seen.set(anchor(ns), n + 1)
+    return [ns, n === 0 ? anchor(ns) : `${anchor(ns)}-${n}`]
+  }))
   const lines = [
-    `# Example coverage: \`${spec}\``,
+    `# ${title}`,
     '',
     'Each cell is found/required. "no body" means the operation has no request body, or no 2xx response with a body. "unsupported" means the client doesn\'t ship the endpoint. Neither is counted.',
     '',
@@ -187,7 +195,7 @@ export function fullReport (spec, c) {
     '',
     '| Namespace | Endpoints | Covered |',
     '| --- | --- | --- |',
-    ...namespaces.map(ns => `| [${ns}](#${anchor(ns)}) | ${byNamespace.get(ns).length} | ${pct(found(of(byNamespace.get(ns))), required(of(byNamespace.get(ns))))} |`)
+    ...namespaces.map(ns => `| [${ns}](#${anchors.get(ns)}) | ${byNamespace.get(ns).length} | ${pct(found(of(byNamespace.get(ns))), required(of(byNamespace.get(ns))))} |`)
   ]
   for (const ns of namespaces) {
     const list = byNamespace.get(ns)

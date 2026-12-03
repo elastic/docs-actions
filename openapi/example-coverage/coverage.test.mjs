@@ -127,3 +127,12 @@ test('the full report has a section per namespace with totals and gaps', () => {
   assert.ok(report.includes('- Unsupported by the client, not counted: `cat.help` (C#)'))
   assert.ok(!report.includes('`cat.help` (C#, Response)'))
 })
+
+test('namespace links match GitHub\'s heading anchors', () => {
+  const ns = (namespace) => ({ namespace, cells: { curl: 1 } })
+  const report = fullReport('s', { columns: ['curl'], endpoints: { a: ns('Café'), b: ns('Foo'), c: ns('foo'), d: ns('Saved objects') } })
+  assert.ok(report.includes('[Café](#café)'))
+  assert.ok(report.includes('[Foo](#foo)'))
+  assert.ok(report.includes('[foo](#foo-1)'))
+  assert.ok(report.includes('[Saved objects](#saved-objects)'))
+})
