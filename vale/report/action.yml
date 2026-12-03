@@ -110,7 +110,7 @@ runs:
 
     - name: Post sticky comment
       if: steps.check-results.outputs.has_results == 'true' && steps.pr-number.outputs.pr_number != 'null'
-      uses: marocchino/sticky-pull-request-comment@0ea0beb66eb9baf113663a64ec522f60e49231c0 # v3.0.4
+      uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
       with:
         header: elastic-vale-results
         skip_unchanged: true

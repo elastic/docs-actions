@@ -56,7 +56,7 @@ jobs:
       - name: Checkout
         # Checkout is needed to get changed files when the event is not a pull request
         if: contains(fromJSON('["push", "merge_group", "workflow_dispatch"]'), github.event_name)
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -80,7 +80,7 @@ jobs:
     steps:
       - name: Checkout code
         if: needs.check.outputs.any_modified == 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: elastic/docs-actions/codex/build@v1
@@ -206,7 +206,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout docs-actions scripts
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: elastic/docs-actions
           # github.workflow_sha identifies the caller in a reusable workflow.
