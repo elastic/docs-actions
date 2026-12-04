@@ -112,20 +112,26 @@ export function startCaptureServer ({ product = 'Elasticsearch', port = 0 } = {}
 
 function runShell (code, env, timeoutMs) {
   return new Promise((resolve) => {
-    const child = spawn('sh', ['-c', code], { env })
+    // detached so the timeout can kill sh and the command it started. Killing
+    // only sh leaves that command holding the pipes, and close waits for it.
+    const child = spawn('sh', ['-c', code], { env, detached: true })
     let stderr = ''
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs)
+    let settled = false
+    const finish = (code, extra) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ code: code ?? 1, stderr: (extra ?? stderr).slice(0, 2000) })
+    }
+    const timer = setTimeout(() => {
+      try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
+      finish(1, 'timed out')
+    }, timeoutMs)
     child.stderr.on('data', (chunk) => {
       if (stderr.length < 2000) stderr += chunk.toString('utf8')
     })
-    child.on('error', (err) => {
-      clearTimeout(timer)
-      resolve({ code: 1, stderr: err.message })
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      resolve({ code: code ?? 1, stderr: stderr.slice(0, 2000) })
-    })
+    child.on('error', (err) => finish(1, err.message))
+    child.on('close', (code) => finish(code))
   })
 }
 
