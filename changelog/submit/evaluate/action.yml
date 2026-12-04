@@ -82,7 +82,7 @@ runs:
 
     - name: Checkout PR head (same-repo PR)
       if: steps.pr-data.outputs.proceed == 'true' && steps.strategy.outputs.trusted == 'true' && steps.pr-data.outputs.is-fork != 'true'
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         ref: ${{ steps.pr-data.outputs.head-sha }}
         token: ${{ inputs.github-token }}
@@ -100,7 +100,7 @@ runs:
       # passed the org-membership gate ('trusted'), and the "Verify checkout
       # SHA" step below aborts on any SHA mismatch.
       if: steps.pr-data.outputs.proceed == 'true' && steps.strategy.outputs.trusted == 'true' && steps.pr-data.outputs.is-fork == 'true'
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         ref: refs/pull/${{ steps.pr.outputs.number }}/head
         persist-credentials: false
@@ -108,7 +108,7 @@ runs:
 
     - name: Checkout base repo (untrusted)
       if: steps.pr-data.outputs.proceed == 'true' && steps.strategy.outputs.trusted != 'true'
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         persist-credentials: false
 

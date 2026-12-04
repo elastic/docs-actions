@@ -69,7 +69,7 @@ jobs:
 
       - name: Checkout docs-actions scripts
         if: steps.artifacts.outputs.classification == 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: elastic/docs-actions
           # github.workflow_sha identifies the caller in a reusable workflow.

@@ -15,11 +15,11 @@ jobs:
     steps:
       - name: Create ephemeral GitHub token
         id: create-token
-        uses: elastic/oblt-actions/github/create-token@v1.39.4
+        uses: elastic/oblt-actions/github/create-token@v1.44.0
         with:
           token-policy: token-policy-8749eaab83f2
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           token: ${{ steps.create-token.outputs.token }}
           persist-credentials: false
@@ -38,7 +38,7 @@ jobs:
 
       - name: Create pull request
         # create-pull-request no-ops when the working tree has no changes
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.create-token.outputs.token }}
           commit-message: |

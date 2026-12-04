@@ -72,7 +72,7 @@ jobs:
       - name: Fetch ephemeral GitHub token
         if: github.event.workflow_run.head_repository.full_name != github.repository
         id: fetch-ephemeral-token
-        uses: elastic/ci-gh-actions/fetch-github-token@v1.5.3
+        uses: elastic/ci-gh-actions/fetch-github-token@v1.5.4
         with:
           vault-instance: "ci-prod"
           vault-role: "token-policy-a71b1f2b88ec"
@@ -217,7 +217,7 @@ jobs:
 
       - name: Upload fork-guidance decision artifact
         if: steps.check.outputs.needed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: changelog-decision
           path: .artifacts/changelog-decision
