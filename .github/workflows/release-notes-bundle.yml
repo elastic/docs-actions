@@ -1,0 +1,71 @@
+name: Release notes bundle
+
+# Builds a release notes bundle for one release tag and publishes it to the private changelog bucket.
+#
+# `release-notes.yml` calls this for you when `bundle-on-release` is set and a release is published, which is what almost
+# every repository wants. Call this workflow directly only for ad-hoc releases where the release is published later
+# than the tag is cut (for example, to attach release artifacts first), so no `release: published` event is available.
+#
+# The split into two jobs is deliberate: the create job holds no AWS credentials and hands the bundle over as an
+# artifact, and only the publish job assumes the OIDC upload role.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Release tag to bundle (for example, 1.58.0). The tag must already exist.'
+        type: string
+        required: true
+      config:
+        description: 'Path to changelog.yml configuration file'
+        type: string
+        default: docs/changelog.yml
+      description:
+        description: 'Description to store in the bundle. Compute it in an earlier job when it depends on the repository.'
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  create:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: read
+    outputs:
+      bundle-path: ${{ steps.create.outputs.bundle-path }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+          persist-credentials: false
+
+      - name: Create bundle
+        id: create
+        uses: elastic/docs-actions/changelog/bundle-create-version@v1
+        with:
+          config: ${{ inputs.config }}
+          version: ${{ inputs.version }}
+          description: ${{ inputs.description }}
+          repo: ${{ github.event.repository.name }}
+          owner: ${{ github.repository_owner }}
+
+  publish:
+    needs: create
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+          persist-credentials: false
+
+      - name: Publish bundle to S3
+        uses: elastic/docs-actions/changelog/bundle-publish@v1
+        with:
+          config: ${{ inputs.config }}
+          bundle-path: ${{ needs.create.outputs.bundle-path }}
