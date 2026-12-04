@@ -14,6 +14,6 @@ jobs:
       actions: read
     steps:
       - name: Post changelog comment
-        uses: elastic/docs-actions/changelog/comment@v1
+        uses: elastic/docs-actions/release-notes/comment@v1
         with:
           github-token: ${{ github.token }}

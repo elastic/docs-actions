@@ -194,7 +194,7 @@ jobs:
 
       # Entries and notes: an edited file replaces the published one.
       - name: Upload changelogs and notes
-        uses: elastic/docs-actions/changelog/upload@v1
+        uses: elastic/docs-actions/release-notes/upload@v1
         with:
           config: ${{ inputs.config }}
           artifact-type: changelog
@@ -203,7 +203,7 @@ jobs:
       # An amend is immutable once published: refuse to replace one with different content. The PR check reports the same
       # problem before merge, so a failure here means the file changed after the check ran.
       - name: Upload amends
-        uses: elastic/docs-actions/changelog/upload@v1
+        uses: elastic/docs-actions/release-notes/upload@v1
         with:
           config: ${{ inputs.config }}
           artifact-type: amend

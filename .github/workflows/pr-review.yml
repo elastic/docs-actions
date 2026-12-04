@@ -54,7 +54,7 @@ jobs:
         The changelog actions form a multi-stage pipeline:
         bundle-create → bundle-fetch → bundle-pr → bundle-upload → submit → upload → validate.
         Changes to one stage may break downstream stages — flag cross-stage impact.
-        `changelog/submit` and `changelog/upload` push to production published release notes.
+        `release-notes/submit` and `release-notes/upload` push to production published release notes.
 
         ## Trigger conditions
         `if:` conditions on slash commands are intentional guards, not redundant filters.
