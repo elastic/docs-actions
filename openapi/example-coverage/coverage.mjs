@@ -1,7 +1,7 @@
 // Example coverage of an OpenAPI spec, and how a pull request changes it.
 //
 // Usage: node coverage.mjs --spec <spec or coverage.json> [--base <spec or coverage.json>]
-//          [--languages curl,Console] [--output <dir>]
+//          [--languages curl,Console] [--warn-columns Request,Response] [--output <dir>]
 //
 // Writes coverage.json and report.md (the full report) to --output. With --base it also writes comment.md (the
 // pull request comment) and, inside GitHub Actions, prints annotations, appends
@@ -101,14 +101,17 @@ export function changedEndpoints (pr, base) {
 export const removedEndpoints = (pr, base) => names(base).filter(name => pr.endpoints[name] == null)
 
 // Gaps the pull request adds: missing examples where the base had none to give (a new endpoint, or a
-// cell that didn't apply, like a new request body), and examples an endpoint loses.
-export function findings (pr, base) {
+// cell that didn't apply, like a new request body), and examples an endpoint loses. Only in
+// `warnColumns`, for a spec whose other columns are generated after the pull request.
+export function findings (pr, base, warnColumns = pr.columns) {
+  const warned = new Set(warnColumns.map(col => col.toLowerCase()))
+  const columns = pr.columns.filter(col => warned.has(col.toLowerCase()))
   const out = []
   for (const name of names(pr)) {
     const e = pr.endpoints[name]
     const was = (col) => base.endpoints[name]?.cells[col]
-    const lacking = pr.columns.filter(col => e.cells[col] === 0 && was(col) == null)
-    const lost = pr.columns.filter(col => e.cells[col] === 0 && was(col) === 1)
+    const lacking = columns.filter(col => e.cells[col] === 0 && was(col) == null)
+    const lost = columns.filter(col => e.cells[col] === 0 && was(col) === 1)
     if (lacking.length > 0) out.push({ location: e.location, message: `\`${name}\` has no ${lacking.join(', ')} examples` })
     if (lost.length > 0) out.push({ location: e.location, message: `\`${name}\` lost its ${lost.join(', ')} examples` })
   }
@@ -120,7 +123,7 @@ export const hasChanges = (pr, base) => changedEndpoints(pr, base).length > 0 ||
 const listed = (items, limit) => items.length > limit ? [...items.slice(0, limit), `…and ${items.length - limit} more, see the job summary`] : items
 
 // The pull request comment.
-export function comparison (spec, pr, base, limit = MAX_LISTED) {
+export function comparison (spec, pr, base, limit = MAX_LISTED, warnColumns = pr.columns) {
   const withExample = (col) => (c) => pct(all(c).filter(e => e.cells[col] === 1).length, all(c).filter(e => e.cells[col] != null).length)
   // A spec without a Request or Response column, like the Elasticsearch one, gets no row for it.
   const rows = [
@@ -143,7 +146,7 @@ export function comparison (spec, pr, base, limit = MAX_LISTED) {
   ]
   const changed = changedEndpoints(pr, base)
   const removed = removedEndpoints(pr, base)
-  const problems = findings(pr, base)
+  const problems = findings(pr, base, warnColumns)
   if (changed.length === 0 && removed.length === 0) lines.push('No example coverage changes.', '')
   if (changed.length > 0) {
     // Collapsed, so the totals and findings stay visible on a pull request that changes many endpoints.
@@ -222,7 +225,7 @@ export function annotation ({ location, message }) {
 }
 
 function run () {
-  const { values } = parseArgs({ options: { spec: { type: 'string' }, base: { type: 'string' }, languages: { type: 'string', default: 'curl,Console' }, output: { type: 'string', default: 'example-coverage' } } })
+  const { values } = parseArgs({ options: { spec: { type: 'string' }, base: { type: 'string' }, languages: { type: 'string', default: 'curl,Console' }, 'warn-columns': { type: 'string', default: '' }, output: { type: 'string', default: 'example-coverage' } } })
   if (values.spec == null) throw new Error('--spec is required')
   const languages = values.languages.split(',').map(l => l.trim()).filter(Boolean)
   const pr = load(values.spec, languages)
@@ -232,9 +235,10 @@ function run () {
   if (values.base == null) return
 
   const base = load(values.base, languages)
-  if (process.env.GITHUB_ACTIONS === 'true') findings(pr, base).forEach(f => console.log(annotation(f)))
-  writeFileSync(join(values.output, 'comment.md'), comparison(values.spec, pr, base))
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, comparison(values.spec, pr, base, Infinity))
+  const warnColumns = values['warn-columns'] === '' ? pr.columns : values['warn-columns'].split(',').map(c => c.trim()).filter(Boolean)
+  if (process.env.GITHUB_ACTIONS === 'true') findings(pr, base, warnColumns).forEach(f => console.log(annotation(f)))
+  writeFileSync(join(values.output, 'comment.md'), comparison(values.spec, pr, base, MAX_LISTED, warnColumns))
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, comparison(values.spec, pr, base, Infinity, warnColumns))
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `has-changes=${hasChanges(pr, base)}\n`)
 }
 

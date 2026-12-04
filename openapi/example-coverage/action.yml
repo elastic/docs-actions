@@ -21,6 +21,13 @@ inputs:
     description: 'Comma-separated x-codeSamples languages that every operation needs, matched case-insensitively'
     required: false
     default: 'curl,Console'
+  warn-columns:
+    description: >
+      Comma-separated columns that warnings check, matched case-insensitively. Defaults to every column. Leave out
+      columns that are generated after the pull request, like language samples, so authors only get warnings they
+      can fix. The comment and the report still show every column.
+    required: false
+    default: ''
   report-path:
     description: >
       Repo-relative path to write the full report to (Markdown): totals, then a section per namespace with a row per
@@ -85,12 +92,13 @@ runs:
         SPEC_PATH: ${{ inputs.spec-path }}
         BASE_PATH: ${{ inputs.base-path }}
         LANGUAGES: ${{ inputs.languages }}
+        WARN_COLUMNS: ${{ inputs.warn-columns }}
         REPORT_PATH: ${{ inputs.report-path }}
       run: |
         set -euo pipefail
         # One directory per run, so a job that checks several specs keeps each coverage-file.
         OUTPUT="$(mktemp -d "${RUNNER_TEMP}/example-coverage-XXXXXX")"
-        args=(--spec "${SPEC_PATH}" --languages "${LANGUAGES}" --output "${OUTPUT}")
+        args=(--spec "${SPEC_PATH}" --languages "${LANGUAGES}" --warn-columns "${WARN_COLUMNS}" --output "${OUTPUT}")
         if [ -n "${BASE_PATH}" ]; then
           args+=(--base "${BASE_PATH}")
         fi
