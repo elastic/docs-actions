@@ -145,3 +145,13 @@ test('the changed endpoints are collapsed, and cells not counted are totalled', 
   assert.ok(body.includes('</details>'))
   assert.ok(body.includes('| Cells not counted (unsupported or no body) | 0 | 1 |'))
 })
+
+test('warnings only check the warn columns, and the comment still shows every column', () => {
+  const was = { columns: ['Python', 'Request'], endpoints: {} }
+  const now = { columns: ['Python', 'Request'], endpoints: { a: { location: 'a.ts#L1', cells: { Python: 0, Request: 1 } }, b: { location: 'b.ts#L1', cells: { Python: 0, Request: 0 } } } }
+  assert.deepEqual(findings(now, was, ['request']).map(f => f.message), ['`b` has no Request examples'])
+  const body = comparison('s', now, was, 100, ['Request'])
+  assert.ok(body.includes('| `a` (new) | 0/1 | 1/1 |'))
+  assert.ok(body.includes(':warning: `b` has no Request examples'))
+  assert.ok(!body.includes('Python examples'))
+})
