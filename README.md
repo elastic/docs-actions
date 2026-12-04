@@ -7,14 +7,18 @@ Reusable GitHub Actions and agentic workflows for Elastic documentation.
 | Action | Description |
 |--------|-------------|
 | [`aws/auth`](aws/auth/) | AWS role assumption for docs deployments |
-| [`changelog/submit`](changelog/submit/) | Generate and commit changelog entries |
-| [`changelog/validate`](changelog/validate/) | Gate PRs on changelog label presence |
 | [`codex/build`](codex/build/) | Build codex documentation with docs-builder |
 | [`codex/update-link-index`](codex/update-link-index/) | Update cross-repo link index |
 | [`docs-builder/setup`](docs-builder/setup/) | Install the docs-builder CLI |
 | [`git/setup`](git/setup/) | Configure git user and token auth |
 | [`openapi/example-coverage`](openapi/example-coverage/) | Report the code sample and example coverage of an OpenAPI spec and comment on pull requests |
 | [`openapi/lint`](openapi/lint/) | Lint OpenAPI specs against the centralized Elastic ruleset |
+| [`release-notes/bundle-create-version`](release-notes/bundle-create-version/) | Create a release notes bundle for a release tag |
+| [`release-notes/bundle-publish`](release-notes/bundle-publish/) | Publish a release notes bundle to the private bucket |
+| [`release-notes/comment`](release-notes/comment/) | Explain release notes validation results in a pull request comment |
+| [`release-notes/release-serverless`](release-notes/release-serverless/) | Bundle and publish serverless release notes for a promotion |
+| [`release-notes/submit/apply`](release-notes/submit/apply/), [`evaluate`](release-notes/submit/evaluate/) | Generate and commit changelog entries |
+| [`release-notes/upload`](release-notes/upload/) | Upload changelog entries and notes to the private bucket |
 | [`slack/notify`](slack/notify/) | Post a Slack message through the docs notifier Lambda |
 | [`slack/notify-status`](slack/notify-status/) | Post a color-coded Slack status notification for a GitHub job or workflow |
 | [`vale/lint`](vale/lint/) | Run Vale with the Elastic style guide |
