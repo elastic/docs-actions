@@ -43,7 +43,7 @@ jobs:
 
       - name: Create bundle
         id: create
-        uses: elastic/docs-actions/changelog/bundle-create-version@v1
+        uses: elastic/docs-actions/release-notes/bundle-create-version@v1
         with:
           config: ${{ inputs.config }}
           version: ${{ inputs.version }}
@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
 
       - name: Publish bundle to S3
-        uses: elastic/docs-actions/changelog/bundle-publish@v1
+        uses: elastic/docs-actions/release-notes/bundle-publish@v1
         with:
           config: ${{ inputs.config }}
           bundle-path: ${{ needs.create.outputs.bundle-path }}
