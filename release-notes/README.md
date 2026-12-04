@@ -38,6 +38,28 @@ The release notes and changelog file callers use the default `docs/changelog.yml
 - [`release-notes-comments.yml`](../.github/workflows/release-notes-comments.yml)
 - [`release-notes-changelog-file.yml`](../.github/workflows/release-notes-changelog-file.yml)
 
+## Ad-hoc releases
+
+`release-notes.yml` builds and publishes the release notes bundle when a release is published and `bundle-on-release` is set. That covers almost every repository.
+
+A repository that cuts the tag first and publishes the release later (for example, to attach release artifacts) never gets a `release: published` event at the right time. Call [`release-notes-bundle.yml`](../.github/workflows/release-notes-bundle.yml) from its release workflow instead, after the tag exists:
+
+```yaml
+jobs:
+  release-notes-bundle:
+    needs: tag
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+      pull-requests: read
+    uses: elastic/docs-actions/.github/workflows/release-notes-bundle.yml@v1
+    with:
+      version: ${{ needs.tag.outputs.tag_name }}
+```
+
+Do not combine it with `bundle-on-release` in the same repository, or the bundle is published twice.
+
 ## Draft pull requests
 
 Set `skip-drafts` on the `release-notes` job to skip the checks on draft pull requests. A draft then shows the `validate` job as skipped, and it gets no pull request comment. The downloadable caller sets it.

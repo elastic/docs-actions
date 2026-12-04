@@ -1,5 +1,10 @@
 # Changelog automation
 
+> [!WARNING]
+> The `changelog/*` actions and the `changelog-*.yml` workflows are deprecated and will be removed. Use the shared
+> [`release-notes.yml`](../release-notes/README.md) workflows instead, and [`release-notes-bundle.yml`](../.github/workflows/release-notes-bundle.yml)
+> for ad-hoc releases that publish the release later than they cut the tag.
+
 Automatically generate and submit changelog entries for pull requests.
 
 When a PR is opened or labeled, the system validates the PR metadata, then generates a changelog YAML file based on the PR title and type label, commits it to the PR branch, and posts a comment with a link to view or edit the entry.
