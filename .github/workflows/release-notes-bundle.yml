@@ -19,6 +19,10 @@ on:
         description: 'Path to changelog.yml configuration file'
         type: string
         default: docs/changelog.yml
+      description:
+        description: 'Description to store in the bundle. Compute it in an earlier job when it depends on the repository.'
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -43,6 +47,7 @@ jobs:
         with:
           config: ${{ inputs.config }}
           version: ${{ inputs.version }}
+          description: ${{ inputs.description }}
           repo: ${{ github.event.repository.name }}
           owner: ${{ github.repository_owner }}
 
