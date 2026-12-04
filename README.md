@@ -12,6 +12,7 @@ Reusable GitHub Actions and agentic workflows for Elastic documentation.
 | [`codex/build`](codex/build/) | Build codex documentation with docs-builder |
 | [`codex/update-link-index`](codex/update-link-index/) | Update cross-repo link index |
 | [`docs-builder/setup`](docs-builder/setup/) | Install the docs-builder CLI |
+| [`example-check`](example-check/) | Run stored code samples against a local capture server |
 | [`git/setup`](git/setup/) | Configure git user and token auth |
 | [`openapi/example-coverage`](openapi/example-coverage/) | Report the code sample and example coverage of an OpenAPI spec and comment on pull requests |
 | [`openapi/lint`](openapi/lint/) | Lint OpenAPI specs against the centralized Elastic ruleset |

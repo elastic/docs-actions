@@ -1,0 +1,54 @@
+name: test-example-check
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'example-check/**'
+      - '.github/workflows/test-example-check.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'example-check/**'
+      - '.github/workflows/test-example-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-example-check-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Unit tests
+        run: node --test example-check/check.test.mjs
+
+      - name: Run the action on the curl fixture
+        id: check
+        uses: ./example-check
+        with:
+          examples: example-check/fixtures/curl.json
+          language: curl
+          results-path: example-check-results.json
+          fail-on-error: 'true'
+
+      - name: Verify the fixture passed
+        env:
+          FAILED: ${{ steps.check.outputs.failed }}
+        run: |
+          if [ "${FAILED}" != "0" ]; then
+            echo "::error::Expected failed=0, got '${FAILED}'"
+            cat example-check-results.json
+            exit 1
+          fi
+          node -e 'const r=require("./example-check-results.json"); if(r[0].status!=="pass") process.exit(1)'
