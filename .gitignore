@@ -5,3 +5,4 @@ node_modules/
 
 # Claude Code personal settings
 .claude/settings.local.json
+example-check/fixtures/scratch/

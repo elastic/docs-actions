@@ -1,0 +1,54 @@
+name: 'Example check'
+description: 'Run stored code samples against a local capture server and write pass, fail, or response_shape results. curl is implemented. Other languages are reported as unsupported.'
+author: 'Elastic'
+
+branding:
+  icon: 'play'
+  color: 'blue'
+
+inputs:
+  examples:
+    description: 'Repo-relative JSON array of {example, endpoint, language, code, expected}. expected is {method, path, query, body}.'
+    required: true
+  language:
+    description: 'Language to run. Snippets for other languages in the file are ignored.'
+    required: true
+  product:
+    description: 'Value of the X-Elastic-Product response header.'
+    required: false
+    default: 'Elasticsearch'
+  url-env:
+    description: 'Environment variable set to the capture server URL inside each snippet.'
+    required: false
+    default: 'CAPTURE_URL'
+  results-path:
+    description: 'Repo-relative path for the JSON results.'
+    required: false
+    default: 'results.json'
+  fail-on-error:
+    description: 'Exit non-zero when a snippet fails or the language is unsupported. response_shape does not fail the step.'
+    required: false
+    default: 'false'
+
+outputs:
+  results-file:
+    description: 'Path of the results JSON.'
+    value: ${{ steps.check.outputs.results-file }}
+  failed:
+    description: 'Number of fail and unsupported rows. response_shape is not counted.'
+    value: ${{ steps.check.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check examples
+      id: check
+      shell: bash
+      env:
+        EXAMPLES: ${{ inputs.examples }}
+        LANGUAGE: ${{ inputs.language }}
+        PRODUCT: ${{ inputs.product }}
+        URL_ENV: ${{ inputs.url-env }}
+        RESULTS_PATH: ${{ inputs.results-path }}
+        FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: node "$GITHUB_ACTION_PATH/check.mjs"
