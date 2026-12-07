@@ -1,0 +1,14 @@
+[
+  {
+    "example": "health",
+    "endpoint": "cluster.health",
+    "language": "curl",
+    "code": "curl -sS -o /dev/null \"$CAPTURE_URL/_cluster/health?level=indices\"",
+    "expected": {
+      "method": "GET",
+      "path": "/_cluster/health",
+      "query": { "level": "indices" },
+      "body": {}
+    }
+  }
+]

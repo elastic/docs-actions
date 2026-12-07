@@ -68,6 +68,7 @@ rules:
     ignore:
       - test-codex-build.yml
       - test-docs-builder-setup.yml
+      - test-example-check.yml
       - test-openapi-example-coverage.yml
       - test-openapi-lint.yml
       - test-slack-notify-status.yml
