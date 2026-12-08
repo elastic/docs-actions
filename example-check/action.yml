@@ -1,5 +1,5 @@
 name: 'Example check'
-description: 'Run stored code samples against a local capture server and write pass, fail, or response_shape results. curl is implemented. Other languages are reported as unsupported.'
+description: 'Run stored code samples against a local capture server and write pass, fail, or response_shape results. curl runs directly. Other languages use the runner input.'
 author: 'Elastic'
 
 branding:
@@ -13,6 +13,9 @@ inputs:
   language:
     description: 'Language to run. Snippets for other languages in the file are ignored.'
     required: true
+  runner:
+    description: 'Repo-relative script that executes one snippet file. Required for languages other than curl.'
+    required: false
   product:
     description: 'Value of the X-Elastic-Product response header.'
     required: false
@@ -47,6 +50,7 @@ runs:
       env:
         EXAMPLES: ${{ inputs.examples }}
         LANGUAGE: ${{ inputs.language }}
+        RUNNER: ${{ inputs.runner }}
         PRODUCT: ${{ inputs.product }}
         URL_ENV: ${{ inputs.url-env }}
         RESULTS_PATH: ${{ inputs.results-path }}
