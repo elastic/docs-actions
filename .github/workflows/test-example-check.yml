@@ -52,3 +52,24 @@ jobs:
             exit 1
           fi
           node -e 'const r=require("./example-check-results.json"); if(r[0].status!=="pass") process.exit(1)'
+
+      - name: Run the action with a custom runner
+        id: custom
+        uses: ./example-check
+        with:
+          examples: example-check/fixtures/custom.json
+          language: Python
+          runner: example-check/fixtures/run-custom.sh
+          results-path: example-check-results.json
+          fail-on-error: 'true'
+
+      - name: Verify the custom runner passed
+        env:
+          FAILED: ${{ steps.custom.outputs.failed }}
+        run: |
+          if [ "${FAILED}" != "0" ]; then
+            echo "::error::Expected failed=0, got '${FAILED}'"
+            cat example-check-results.json
+            exit 1
+          fi
+          node -e 'const r=require("./example-check-results.json"); if(r[0].status!=="pass") process.exit(1)'

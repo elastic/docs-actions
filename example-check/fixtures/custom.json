@@ -1,0 +1,14 @@
+[
+  {
+    "example": "health",
+    "endpoint": "cluster.health",
+    "language": "Python",
+    "code": "/_cluster/health?level=indices",
+    "expected": {
+      "method": "GET",
+      "path": "/_cluster/health",
+      "query": { "level": "indices" },
+      "body": {}
+    }
+  }
+]

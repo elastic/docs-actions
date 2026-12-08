@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { accessSync, appendFileSync, constants, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const MAX_BODY = 1_000_000
@@ -110,18 +112,18 @@ export function startCaptureServer ({ product = 'Elasticsearch', port = 0 } = {}
   })
 }
 
-function runShell (code, env, timeoutMs) {
-  return new Promise((resolve) => {
-    // detached so the timeout can kill sh and the command it started. Killing
-    // only sh leaves that command holding the pipes, and close waits for it.
-    const child = spawn('sh', ['-c', code], { env, detached: true })
+function runProcess (command, args, env, timeoutMs) {
+  return new Promise((resolvePromise) => {
+    // detached so the timeout can kill the runner and any child it started.
+    // Killing only the parent leaves children holding pipes, and close waits.
+    const child = spawn(command, args, { env, detached: true })
     let stderr = ''
     let settled = false
     const finish = (code, extra) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      resolve({ code: code ?? 1, stderr: (extra ?? stderr).slice(0, 2000) })
+      resolvePromise({ code: code ?? 1, stderr: (extra ?? stderr).slice(0, 2000) })
     }
     const timer = setTimeout(() => {
       try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
@@ -143,6 +145,7 @@ async function lastRequest (url) {
 export async function checkExamples ({
   examplesPath,
   language,
+  runner = '',
   product = 'Elasticsearch',
   urlEnv = 'CAPTURE_URL',
   resultsPath = 'results.json',
@@ -153,12 +156,18 @@ export async function checkExamples ({
   assertSafePath(resultsPath, 'results-path')
   assertToken(language, 'language', /^[A-Za-z0-9#+.]{1,32}$/)
   assertToken(urlEnv, 'url-env', /^[A-Z_][A-Z0-9_]*$/)
+  let runnerPath = ''
+  if (runner !== '') {
+    assertSafePath(runner, 'runner')
+    runnerPath = resolve(runner)
+    accessSync(runnerPath, constants.X_OK)
+  }
   const examples = JSON.parse(readFileSync(examplesPath, 'utf8'))
   if (!Array.isArray(examples)) throw new Error('examples file must be an array')
   const mine = examples.filter((example) => example.language === language)
   if (mine.length === 0) throw new Error(`no ${language} examples in ${examplesPath}`)
 
-  if (language !== 'curl') {
+  if (runnerPath === '' && language !== 'curl') {
     const results = mine.map((example, index) => ({
       example: typeof example.example === 'string' && example.example !== '' ? example.example : String(index),
       endpoint: example.endpoint ?? '',
@@ -173,6 +182,7 @@ export async function checkExamples ({
   }
 
   const server = await startCaptureServer({ product })
+  const snippetDir = runnerPath === '' ? '' : mkdtempSync(join(tmpdir(), 'example-check-'))
   const results = []
   try {
     for (const [index, example] of mine.entries()) {
@@ -190,7 +200,14 @@ export async function checkExamples ({
         continue
       }
       const env = { ...process.env, [urlEnv]: server.url }
-      const outcome = await runShell(example.code, env, timeoutMs)
+      let outcome
+      if (runnerPath !== '') {
+        const snippetFile = join(snippetDir, `${index}.snippet`)
+        writeFileSync(snippetFile, example.code)
+        outcome = await runProcess(runnerPath, [snippetFile], env, timeoutMs)
+      } else {
+        outcome = await runProcess('sh', ['-c', example.code], env, timeoutMs)
+      }
       const captured = await lastRequest(server.url)
       if (sameRequest(captured, example.expected ?? {})) {
         row.status = outcome.code === 0 ? 'pass' : 'response_shape'
@@ -202,6 +219,7 @@ export async function checkExamples ({
       results.push(row)
     }
   } finally {
+    if (snippetDir !== '') rmSync(snippetDir, { recursive: true, force: true })
     await server.close()
   }
   writeFileSync(resultsPath, `${JSON.stringify(results, null, 2)}\n`)
@@ -221,6 +239,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   checkExamples({
     examplesPath: process.env.EXAMPLES,
     language: process.env.LANGUAGE,
+    runner: process.env.RUNNER || '',
     product: process.env.PRODUCT || 'Elasticsearch',
     urlEnv: process.env.URL_ENV || 'CAPTURE_URL',
     resultsPath: process.env.RESULTS_PATH || 'results.json',
