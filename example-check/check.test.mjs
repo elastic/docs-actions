@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { assertSafePath, checkExamples, sameRequest, startCaptureServer } from './check.mjs'
@@ -145,4 +145,57 @@ test('missing language and a non-array file throw', async () => {
   const badFile = writeExamples('obj.json', { language: 'curl' })
   await assert.rejects(() => checkExamples({ examplesPath: badFile, language: 'curl', resultsPath: join(scratch, 'obj-results.json') }), /array/)
   await assert.rejects(() => checkExamples({ examplesPath: '../outside.json', language: 'curl', resultsPath: 'results.json' }), /relative path/)
+})
+
+test('runner executes another language with snippet path and url env', async () => {
+  const runnerPath = join(scratch, 'runner.sh')
+  writeFileSync(runnerPath, [
+    '#!/usr/bin/env bash',
+    'set -euo pipefail',
+    'line="$(cat "$1")"',
+    'if [ "$line" = "SLEEP" ]; then sleep 30; fi',
+    'if [ "$line" = "SHAPE" ]; then curl -sS -o /dev/null "$ELASTICSEARCH_URL/ok"; exit 9; fi',
+    'curl -sS -o /dev/null "$ELASTICSEARCH_URL$line"',
+    ''
+  ].join('\n'))
+  chmodSync(runnerPath, 0o755)
+  const examplesPath = writeExamples('python.json', [
+    { example: 'ok', endpoint: 'cluster.health', language: 'Python', code: '/_cluster/health?level=indices', expected: { method: 'GET', path: '/_cluster/health', query: { level: 'indices' }, body: {} } },
+    { example: 'wrong', language: 'Python', code: '/wrong', expected: { method: 'GET', path: '/right', query: {}, body: {} } },
+    { example: 'shape', language: 'Python', code: 'SHAPE', expected: { method: 'GET', path: '/ok', query: {}, body: {} } },
+    { example: 'hang', language: 'Python', code: 'SLEEP', expected: { method: 'GET', path: '/ok', query: {}, body: {} } }
+  ])
+  const resultsPath = join(scratch, 'results-python.json')
+  const bad = await checkExamples({
+    examplesPath,
+    language: 'Python',
+    runner: runnerPath,
+    urlEnv: 'ELASTICSEARCH_URL',
+    resultsPath,
+    timeoutMs: 250
+  })
+  assert.equal(bad, 2)
+  const results = JSON.parse(readFileSync(resultsPath, 'utf8'))
+  assert.deepEqual(results.map((row) => [row.example, row.status]), [
+    ['ok', 'pass'],
+    ['wrong', 'fail'],
+    ['shape', 'response_shape'],
+    ['hang', 'fail']
+  ])
+  assert.match(results[2].error, /exit 9/)
+  assert.match(results[3].error, /timed out/)
+})
+
+test('runner rejects unsafe, missing, or non-executable paths', async () => {
+  const examplesPath = writeExamples('runner-bad.json', [
+    { example: 'x', language: 'Python', code: 'x', expected: { method: 'GET', path: '/', query: {}, body: {} } }
+  ])
+  for (const bad of ['../evil.sh', '/bin/sh', 'a\\b.sh', 'a\nb.sh']) {
+    await assert.rejects(() => checkExamples({ examplesPath, language: 'Python', runner: bad, resultsPath: join(scratch, 'r.json') }), /relative path/)
+  }
+  await assert.rejects(() => checkExamples({ examplesPath, language: 'Python', runner: join(scratch, 'missing.sh'), resultsPath: join(scratch, 'r.json') }))
+  const nonExec = join(scratch, 'nonexec.sh')
+  writeFileSync(nonExec, '#!/usr/bin/env bash\nexit 0\n')
+  chmodSync(nonExec, 0o644)
+  await assert.rejects(() => checkExamples({ examplesPath, language: 'Python', runner: nonExec, resultsPath: join(scratch, 'r.json') }))
 })
