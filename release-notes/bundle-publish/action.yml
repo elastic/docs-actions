@@ -92,8 +92,7 @@ runs:
         CONFIG: ${{ inputs.config }}
         BUNDLE_PATH: ${{ inputs.bundle-path }}
       run: |
-        docs-builder changelog upload \
-          --artifact-type bundle \
+        docs-builder changelog admin upload bundle \
           --target s3 \
           --s3-bucket-name elastic-docs-v3-changelog-bundles-private \
           --config "$CONFIG" \

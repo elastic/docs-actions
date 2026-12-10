@@ -41,8 +41,7 @@ runs:
         REPO_OWNER: ${{ github.repository_owner }}
         REPO_NAME: ${{ github.event.repository.name }}
       run: |
-        docs-builder changelog evaluate-artifact \
-          --metadata /tmp/changelog-staging/metadata.json \
+        docs-builder changelog ci changelog-file read /tmp/changelog-staging/metadata.json \
           --owner "$REPO_OWNER" \
           --repo "$REPO_NAME"
 
@@ -134,7 +133,7 @@ runs:
 
     # Record the decision only where the comment job must post: a committed
     # entry, a failed commit, a comment-only entry (fork PR or `comment-only`),
-    # or a missing label. evaluate-artifact sets no outputs when it stops early
+    # or a missing label. changelog ci changelog-file read sets no outputs when it stops early
     # (head moved, all products blocked), so those runs record nothing. A
     # success with nothing new to commit records nothing either, because the
     # comment job would delete the sticky comment for it.
@@ -160,14 +159,14 @@ runs:
           cp "$GENERATED" .artifacts/changelog-decision/
         fi
 
-        ARGS=(--metadata .artifacts/changelog-decision/metadata.json --commit-outcome "$COMMIT_OUTCOME")
+        ARGS=(.artifacts/changelog-decision/metadata.json --commit-outcome "$COMMIT_OUTCOME")
         if [ "$COMMIT_OUTCOME" = "committed" ] && [ -n "$COMMITTED_FILE" ]; then
           ARGS+=(--committed-file "$COMMITTED_FILE")
         fi
 
-        docs-builder changelog github-decision "${ARGS[@]}"
+        docs-builder changelog ci changelog-file record "${ARGS[@]}"
 
-        # github-decision exits 0 when it cannot read the metadata. Without an
+        # changelog ci changelog-file record exits 0 when it cannot read the metadata. Without an
         # outcome the comment job would delete the sticky comment, so stop here.
         jq -e '.commit_outcome != null' .artifacts/changelog-decision/metadata.json >/dev/null
 

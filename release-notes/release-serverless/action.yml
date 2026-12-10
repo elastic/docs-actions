@@ -8,7 +8,7 @@ description: >
   produces two: elasticsearch-serverless and the elasticsearch submodule).
   Uploads all bundles as one artifact holding the bundles directory. A service can produce
   several bundles, so publish the whole directory (for example with
-  docs-builder changelog upload --directory); bundle-publish takes a single file. Does not run actions/checkout. With dry-run,
+  docs-builder changelog admin upload bundle --directory); bundle-publish takes a single file. Does not run actions/checkout. With dry-run,
   only the run report is written to the job summary.
 inputs:
   service:
