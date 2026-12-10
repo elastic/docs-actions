@@ -7,8 +7,6 @@ Reusable GitHub Actions and agentic workflows for Elastic documentation.
 | Action | Description |
 |--------|-------------|
 | [`aws/auth`](aws/auth/) | AWS role assumption for docs deployments |
-| [`changelog/submit`](changelog/submit/) | Generate and commit changelog entries |
-| [`changelog/validate`](changelog/validate/) | Gate PRs on changelog label presence |
 | [`codex/build`](codex/build/) | Build codex documentation with docs-builder |
 | [`codex/update-link-index`](codex/update-link-index/) | Update cross-repo link index |
 | [`docs-builder/setup`](docs-builder/setup/) | Install the docs-builder CLI |

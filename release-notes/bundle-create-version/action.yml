@@ -5,7 +5,7 @@ description: >
   an artifact. No Docker, no plan step. Reads the output path from the
   bundle_path step output emitted by docs-builder itself. Use this action for
   release-driven changelog bundling; for serverless promotions see
-  changelog/release-serverless.
+  release-notes/release-serverless.
 
 inputs:
   config:

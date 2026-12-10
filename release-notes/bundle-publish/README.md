@@ -1,4 +1,4 @@
-# `changelog/bundle-publish`
+# `release-notes/bundle-publish`
 
 Downloads a changelog bundle artifact and uploads it to the private S3 bucket.
 A scrubber Lambda mirrors sanitized copies to the public CDN bucket.
