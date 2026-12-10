@@ -4,8 +4,7 @@ description: >
   to generate a bundle file from a GitHub release, and uploads the result as
   an artifact. No Docker, no plan step. Reads the output path from the
   bundle_path step output emitted by docs-builder itself. Use this action for
-  release-driven changelog bundling; for serverless promotions see
-  release-notes/release-serverless.
+  release-driven changelog bundling.
 
 inputs:
   config:

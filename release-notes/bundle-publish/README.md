@@ -4,10 +4,8 @@ Downloads a changelog bundle artifact and uploads it to the private S3 bucket.
 A scrubber Lambda mirrors sanitized copies to the public CDN bucket.
 
 Works with any create action that produces a `changelog-bundle` artifact containing
-a single `.yml` file: `bundle-create-version`, or the legacy `bundle-create`.
-It publishes one bundle per call. An action that produces several bundles (for example
-[`release-serverless`](../release-serverless/), which writes a `bundles/` directory) cannot use it:
-download that artifact and run `docs-builder changelog upload --directory` instead.
+a single `.yml` file, such as `bundle-create-version`.
+It publishes one bundle per call.
 
 ## Usage
 

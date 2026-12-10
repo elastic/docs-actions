@@ -5,8 +5,7 @@ Uploads the result as an artifact so a separate `bundle-publish` job can upload 
 with OIDC credentials that never touch the generate step.
 
 Use this action when you know the exact GitHub release tag and want the bundle created from
-the release's merged PR set. For serverless promotions, use
-[`release-notes/release-serverless`](../release-serverless/).
+the release's merged PR set.
 
 ## Usage
 
