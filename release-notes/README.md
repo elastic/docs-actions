@@ -117,4 +117,34 @@ The comment says either that the pull request will be part of the release notes,
 
 ## Notes and amends
 
-The `release-notes` check also validates the notes (`note-*.yml`) and amend files (`{parent}.amend-{N}.yaml`) a pull request adds, and its comment says where each note lands and what each amend changes. A pull request that only adds notes or amends must carry the configured skip label. On a push, amends are uploaded in their own step that refuses to replace a published amend. See [Notes and amends](../changelog/README.md#notes-and-amends) for what is checked, where to commit the files, and how to create them.
+Two kinds of file change the release notes of a release after the fact. Commit them in a pull request like any other changelog file. The `release-notes` workflow validates them and comments on the pull request, and the push to the default branch uploads them.
+
+| You want to | Create it with | Commit it to |
+|---|---|---|
+| Add a known issue or an advisory to any version, released or not | `docs-builder changelog note` | `bundle.directory` (default `docs/changelog`), as `note-*.yml` |
+| Add, remove or re-intro entries of a version that is already released | `docs-builder changelog bundle-amend` | `bundle.output_directory`, as `{parent}.amend-{N}.yaml` |
+
+If your repository ignores `bundle.output_directory`, add an exception for the amend files, or they cannot be committed.
+
+### Notes
+
+A note applies to the release versions it lists in `products[].versions`. The pull request comment says, for each version, whether a bundle for that release is already published (after upload the scrubber attaches the note to it, unless that bundle is a legacy or hand-authored one) or not yet (the note ships when that release is bundled). A note needs no amend, and the pull request's type label does not apply to it.
+
+### Label the pull request
+
+A pull request that only adds notes or amends must carry a skip label from `rules.create.exclude` in `changelog.yml`, for example `changelog:skip`. The notes and amends do change the release notes, but the pull request itself should not also get an entry of its own, and the skip label is what opts it out of that. Without one, the check fails and lists the labels that would satisfy it. A pull request that has a type label but no skip label passes the `Validate labels` step and fails at `Validate changelog entries, notes and amends`; a pull request with no recognised label at all fails earlier, at `Validate labels`. A pull request that also changes anything else, such as an entry file or code, is not affected.
+
+A skip label does not bypass the validation of the note and amend files. The workflow checks the labels first, so a pull request with no recognised label fails at that step, and its files are validated once the label is fixed.
+
+### Amends
+
+An amend changes a published bundle and is validated before merge:
+
+- the parent bundle must be listed in the published bundle registry, so an unreleased version cannot be amended. To change an unreleased version, add or edit its changelog files;
+- the name must be `{parent}.amend-{N}`. The `.amend-notes` sidecar belongs to the scrubber and is rejected;
+- every added entry must have a title, a type and a product that the amend declares;
+- a published amend cannot change. The check fails when a file with the same name is already published with different content, and names the next free number.
+
+The comment lists each amend with what it does to its parent: entries added, entries removed, and whether it replaces the bundle intro. The comment is posted by the optional `release-notes-comments` caller; without it the check still passes or fails, but nothing is posted on the pull request.
+
+On a push, the workflow uploads amends in a separate step with `no-overwrite: 'true'`. The upload refuses to replace a published amend with different content, so an amend that changed after the check ran fails the job instead of rewriting a release.

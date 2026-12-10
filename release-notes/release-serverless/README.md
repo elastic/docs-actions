@@ -1,4 +1,4 @@
-# `changelog/release-serverless`
+# `release-notes/release-serverless`
 
 Bundles the release notes of a serverless promotion with
 `docs-builder release serverless <service> <service-version>`.
@@ -10,7 +10,7 @@ Kibana produces one bundle, Elasticsearch two (`elasticsearch-serverless` and it
 directory, for a separate publish job.
 
 Use this from a quality-gate-triggered promotion workflow. For release-driven bundling use
-[`changelog/bundle-create-version`](../bundle-create-version/).
+[`release-notes/bundle-create-version`](../bundle-create-version/).
 
 ## Usage
 
@@ -44,7 +44,7 @@ jobs:
 ```
 
 A service can produce several bundles, so publish the whole `bundles/` directory.
-[`changelog/bundle-publish`](../bundle-publish/) takes a single file and cannot publish them all.
+[`release-notes/bundle-publish`](../bundle-publish/) takes a single file and cannot publish them all.
 `changelog upload` scans the top level of the directory and keys each bundle by the products inside it.
 
 With `dry-run: true`, the run report (resolved PRs with their entry source) goes to the job
