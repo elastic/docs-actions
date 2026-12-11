@@ -586,10 +586,9 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Deploys the build output to S3 and manages GitHub deployments. This job has
-  # elevated permissions (id-token for AWS OIDC, deployments for GitHub) but
-  # never checks out or executes untrusted code — it only processes artifacts
-  # produced by the unprivileged build job above.
+  # Deploys the build output to S3. This job has elevated permissions (id-token
+  # for AWS OIDC) but never checks out or executes untrusted code — it only
+  # processes artifacts produced by the unprivileged build job above.
   deploy-preview:
     needs:
       - preflight
@@ -600,7 +599,6 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: none
-      deployments: write
       id-token: write
     outputs:
       deployed: ${{ steps.s3-upload.outcome == 'success' && 'true' || 'false' }}
@@ -624,40 +622,6 @@ jobs:
             exit 1
           fi
 
-      - name: Create Deployment
-        if: env.EVENT == 'pull_request'
-        uses: actions/github-script@v9
-        id: deployment
-        with:
-          result-encoding: string
-          # language=js
-          script: |
-            const { owner, repo } = context.repo;
-            const prNumber = process.env.PR_NUMBER;
-            const environment = 'docs-preview';
-            const task = prNumber ? `docs-preview-${prNumber}` : undefined;
-            const deployment = await github.rest.repos.createDeployment({
-              owner,
-              repo,
-              environment,
-              task,
-              ref: process.env.HEAD_SHA,
-              auto_merge: false,
-              transient_environment: true,
-              // Required: preview deployments target in-progress PR SHAs that
-              // won't have passing status checks yet. Without this override
-              // the API rejects the deployment when branch protection is enabled.
-              required_contexts: [],
-            })
-            await github.rest.repos.createDeploymentStatus({
-              deployment_id: deployment.data.id,
-              owner,
-              repo,
-              state: "in_progress",
-              log_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-            })
-            return deployment.data.id
-
       - uses: elastic/docs-actions/aws/auth@v1
 
       - name: Upload to S3
@@ -675,23 +639,6 @@ jobs:
           aws cloudfront create-invalidation \
             --distribution-id EKT7LT5PM8RKS \
             --paths "${PATH_PREFIX}" "${PATH_PREFIX}/*"
-
-      - name: Update deployment status
-        if: always() && steps.deployment.outputs.result
-        uses: actions/github-script@v9
-        env:
-          LANDING_PAGE_PATH: ${{ needs.build.outputs.landing_page_path }}
-        with:
-          # language=js
-          script: | # zizmor: ignore[template-injection] deployment_id from prior step output
-            await github.rest.repos.createDeploymentStatus({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              deployment_id: ${{ steps.deployment.outputs.result }},
-              state: "${{ steps.s3-upload.outcome == 'success' && 'success' || 'failure' }}",
-              environment_url: `https://docs-v3-preview.elastic.dev${process.env.LANDING_PAGE_PATH}`,
-              log_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-            })
 
   comment:
     if: >
