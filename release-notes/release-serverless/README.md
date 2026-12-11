@@ -40,12 +40,12 @@ jobs:
           name: changelog-bundle
           path: bundles
       # ... authenticate with AWS, then upload the whole directory:
-      - run: docs-builder changelog upload --artifact-type bundle --target s3 --s3-bucket-name <bucket> --directory bundles
+      - run: docs-builder changelog ci upload bundle --target s3 --s3-bucket-name <bucket> --directory bundles
 ```
 
 A service can produce several bundles, so publish the whole `bundles/` directory.
 [`release-notes/bundle-publish`](../bundle-publish/) takes a single file and cannot publish them all.
-`changelog upload` scans the top level of the directory and keys each bundle by the products inside it.
+`changelog ci upload` scans the top level of the directory and keys each bundle by the products inside it.
 
 With `dry-run: true`, the run report (resolved PRs with their entry source) goes to the job
 summary, nothing is uploaded, and `bundle-paths` is empty.

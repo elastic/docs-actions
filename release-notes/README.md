@@ -121,8 +121,8 @@ Two kinds of file change the release notes of a release after the fact. Commit t
 
 | You want to | Create it with | Commit it to |
 |---|---|---|
-| Add a known issue or an advisory to any version, released or not | `docs-builder changelog note` | `bundle.directory` (default `docs/changelog`), as `note-*.yml` |
-| Add, remove or re-intro entries of a version that is already released | `docs-builder changelog bundle-amend` | `bundle.output_directory`, as `{parent}.amend-{N}.yaml` |
+| Add a known issue or an advisory to any version, released or not | `docs-builder release note` | `bundle.directory` (default `docs/changelog`), as `note-*.yml` |
+| Add, remove or re-intro entries of a version that is already released | `docs-builder release amend` | `bundle.output_directory`, as `{parent}.amend-{N}.yaml` |
 
 If your repository ignores `bundle.output_directory`, add an exception for the amend files, or they cannot be committed.
 

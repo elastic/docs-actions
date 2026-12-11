@@ -131,5 +131,4 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: |
-        docs-builder changelog github-comment \
-          --metadata /tmp/changelog-decision/metadata.json
+        docs-builder changelog ci comment /tmp/changelog-decision/metadata.json

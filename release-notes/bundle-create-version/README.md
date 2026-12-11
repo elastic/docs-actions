@@ -1,6 +1,6 @@
 # `release-notes/bundle-create-version`
 
-Creates a changelog bundle from a GitHub release using `docs-builder changelog gh-release`.
+Creates a changelog bundle from a GitHub release using `docs-builder release adhoc`.
 Uploads the result as an artifact so a separate `bundle-publish` job can upload it to S3
 with OIDC credentials that never touch the generate step.
 

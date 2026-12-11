@@ -7,7 +7,7 @@ Works with any create action that produces a `changelog-bundle` artifact contain
 a single `.yml` file: `bundle-create-version`, or the legacy `bundle-create`.
 It publishes one bundle per call. An action that produces several bundles (for example
 [`release-serverless`](../release-serverless/), which writes a `bundles/` directory) cannot use it:
-download that artifact and run `docs-builder changelog upload --directory` instead.
+download that artifact and run `docs-builder changelog ci upload bundle --directory` instead.
 
 ## Usage
 

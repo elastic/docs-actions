@@ -1,6 +1,6 @@
 name: Changelog bundle create (version / gh-release mode)
 description: >
-  Checks out the repository, runs docs-builder changelog gh-release natively
+  Checks out the repository, runs docs-builder release adhoc natively
   to generate a bundle file from a GitHub release, and uploads the result as
   an artifact. No Docker, no plan step. Reads the output path from the
   bundle_path step output emitted by docs-builder itself. Use this action for
@@ -92,7 +92,7 @@ runs:
         STRIP_TITLE_PREFIX: ${{ inputs.strip-title-prefix }}
         DESCRIPTION: ${{ inputs.description }}
       run: |
-        ARGS=(changelog gh-release)
+        ARGS=(release adhoc)
 
         # Fall back to GITHUB_REPOSITORY when the repo input is not supplied.
         # GITHUB_REPOSITORY is 'owner/repo' and is set by the runner in every Actions context.

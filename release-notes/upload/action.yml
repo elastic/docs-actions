@@ -42,7 +42,7 @@ runs:
         REF: ${{ github.ref }}
       run: |
         if [[ "$REF" != refs/heads/* ]]; then
-          echo "::error::changelog upload must run on a branch push (got $REF)"
+          echo "::error::changelog ci upload must run on a branch push (got $REF)"
           exit 1
         fi
 
@@ -101,8 +101,7 @@ runs:
       run: |
         FLAGS=()
         if [ "$NO_OVERWRITE" = "true" ]; then FLAGS+=(--no-overwrite); fi
-        docs-builder changelog upload \
-          --artifact-type "$ARTIFACT_TYPE" \
+        docs-builder changelog ci upload "$ARTIFACT_TYPE" \
           --target s3 \
           --s3-bucket-name elastic-docs-v3-changelog-bundles-private \
           --config "$CONFIG" \
