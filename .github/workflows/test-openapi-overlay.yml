@@ -41,6 +41,10 @@ jobs:
             output: overlaid.json
             overlays: openapi/test-fixtures/overlay-valid.yaml
             expect: success
+          - name: caller global.json pins a missing SDK
+            overlays: openapi/test-fixtures/overlay-valid.yaml
+            global-json: true
+            expect: success
           - name: output format differs from input
             output: overlaid.json
             overlays: openapi/test-fixtures/overlay-valid.yaml
@@ -65,6 +69,10 @@ jobs:
         env:
           INPUT: ${{ matrix.input || 'valid-3.1.yaml' }}
         run: cp "openapi/test-fixtures/${INPUT}" "spec-under-test.${INPUT##*.}"
+
+      - name: Pin a missing SDK in the caller's global.json
+        if: matrix.global-json
+        run: echo '{"sdk":{"version":"9.0.999","rollForward":"latestFeature"}}' > global.json
 
       - name: Run overlay action
         id: overlay

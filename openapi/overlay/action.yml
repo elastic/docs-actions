@@ -76,12 +76,14 @@ runs:
         done
 
     # GitHub-hosted runners ship .NET SDKs, so the action only installs one when none is usable,
-    # and leaves the caller's environment unchanged otherwise.
+    # and leaves the caller's environment unchanged otherwise. The check and the install run in
+    # RUNNER_TEMP, outside the workspace, so a caller's global.json does not change which SDK they use.
     - name: Check for a .NET SDK
       id: dotnet
       shell: bash
+      working-directory: ${{ runner.temp }}
       run: |
-        if command -v dotnet > /dev/null && dotnet --list-sdks | grep -qE '^([89]|[1-9][0-9])\.'; then
+        if command -v dotnet > /dev/null && dotnet --version 2> /dev/null | grep -qE '^([89]|[1-9][0-9])\.'; then
           echo "found=true" >> "$GITHUB_OUTPUT"
         fi
 
@@ -93,6 +95,7 @@ runs:
 
     - name: Install the overlay tool
       shell: bash
+      working-directory: ${{ runner.temp }}
       env:
         TOOL_VERSION: ${{ inputs.tool-version }}
       run: dotnet tool install --tool-path "${RUNNER_TEMP}/overlay-tool" BinkyLabs.OpenApi.Overlays.Tool --version "${TOOL_VERSION}"
