@@ -36,6 +36,15 @@ jobs:
           - name: one overlay
             overlays: openapi/test-fixtures/overlay-valid.yaml
             expect: success
+          - name: JSON spec
+            input: overlay-input.json
+            output: overlaid.json
+            overlays: openapi/test-fixtures/overlay-valid.yaml
+            expect: success
+          - name: output format differs from input
+            output: overlaid.json
+            overlays: openapi/test-fixtures/overlay-valid.yaml
+            expect: failure
           - name: two overlays in order
             overlays: openapi/test-fixtures/overlay-valid.yaml openapi/test-fixtures/overlay-second.yaml
             expect: success
@@ -53,15 +62,17 @@ jobs:
           persist-credentials: false
 
       - name: Copy the fixture
-        run: cp openapi/test-fixtures/valid-3.1.yaml spec-under-test.yaml
+        env:
+          INPUT: ${{ matrix.input || 'valid-3.1.yaml' }}
+        run: cp "openapi/test-fixtures/${INPUT}" "spec-under-test.${INPUT##*.}"
 
       - name: Run overlay action
         id: overlay
         continue-on-error: true
         uses: ./openapi/overlay # zizmor: ignore[self-repository]
         with:
-          spec-path: spec-under-test.yaml
-          output-path: overlaid.yaml
+          spec-path: spec-under-test.${{ endsWith(matrix.input, '.json') && 'json' || 'yaml' }}
+          output-path: ${{ matrix.output || 'overlaid.yaml' }}
           overlays: ${{ matrix.overlays }}
 
       - name: Verify outcome
@@ -76,7 +87,7 @@ jobs:
           echo "Outcome matched: ${OUTCOME}"
 
       - name: Verify the result
-        if: matrix.expect == 'success'
+        if: matrix.expect == 'success' && !matrix.output
         env:
           OVERLAYS: ${{ matrix.overlays }}
         run: |
@@ -84,3 +95,9 @@ jobs:
           if [[ "${OVERLAYS}" == *overlay-second.yaml ]]; then
             grep -q "description: Things of the test API" overlaid.yaml
           fi
+
+      - name: Verify the JSON result is indented
+        if: matrix.expect == 'success' && matrix.output == 'overlaid.json'
+        run: |
+          jq -e '.info.title == "Overlaid API"' overlaid.json
+          sed -n 2p overlaid.json | grep -q '^  "'
