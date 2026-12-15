@@ -1,0 +1,9 @@
+overlay: 1.2.0
+info:
+  title: Overlay that matches the valid-3.1 fixture
+  version: 0.0.1
+actions:
+  - target: '$.info'
+    description: Rename the API
+    update:
+      title: Overlaid API
