@@ -1,0 +1,9 @@
+overlay: 1.0.0
+info:
+  title: Second overlay, applied after overlay-valid.yaml
+  version: 0.0.1
+actions:
+  - target: "$.tags[?(@.name=='things')]"
+    description: Describe the tag
+    update:
+      description: Things of the test API

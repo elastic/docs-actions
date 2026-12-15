@@ -1,0 +1,9 @@
+overlay: 1.2.0
+info:
+  title: Overlay with a target that matches no node
+  version: 0.0.1
+actions:
+  - target: "$.components.schemas['DoesNotExist']"
+    description: Target that does not exist
+    update:
+      description: Never applied

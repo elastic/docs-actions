@@ -1,0 +1,86 @@
+name: test-openapi-overlay
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'openapi/overlay/**'
+      - 'openapi/test-fixtures/**'
+      - 'scripts/validate-inputs.sh'
+      - '.github/workflows/test-openapi-overlay.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'openapi/overlay/**'
+      - 'openapi/test-fixtures/**'
+      - 'scripts/validate-inputs.sh'
+      - '.github/workflows/test-openapi-overlay.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-openapi-overlay-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test-overlay:
+    name: Test (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: one overlay
+            overlays: openapi/test-fixtures/overlay-valid.yaml
+            expect: success
+          - name: two overlays in order
+            overlays: openapi/test-fixtures/overlay-valid.yaml openapi/test-fixtures/overlay-second.yaml
+            expect: success
+          - name: target that matches no node
+            overlays: openapi/test-fixtures/overlay-no-match.yaml
+            expect: failure
+          - name: missing overlay file
+            overlays: openapi/test-fixtures/does-not-exist.yaml
+            expect: failure
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Copy the fixture
+        run: cp openapi/test-fixtures/valid-3.1.yaml spec-under-test.yaml
+
+      - name: Run overlay action
+        id: overlay
+        continue-on-error: true
+        uses: ./openapi/overlay
+        with:
+          spec-path: spec-under-test.yaml
+          output-path: overlaid.yaml
+          overlays: ${{ matrix.overlays }}
+
+      - name: Verify outcome
+        env:
+          OUTCOME: ${{ steps.overlay.outcome }}
+          EXPECTED: ${{ matrix.expect }}
+        run: |
+          if [ "${OUTCOME}" != "${EXPECTED}" ]; then
+            echo "::error::Expected outcome '${EXPECTED}' but got '${OUTCOME}'"
+            exit 1
+          fi
+          echo "Outcome matched: ${OUTCOME}"
+
+      - name: Verify the result
+        if: matrix.expect == 'success'
+        env:
+          OVERLAYS: ${{ matrix.overlays }}
+        run: |
+          grep -q "title: Overlaid API" overlaid.yaml
+          if [[ "${OVERLAYS}" == *overlay-second.yaml ]]; then
+            grep -q "description: Things of the test API" overlaid.yaml
+          fi

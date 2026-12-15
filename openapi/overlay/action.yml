@@ -1,0 +1,99 @@
+name: 'OpenAPI overlay'
+description: 'Apply OpenAPI Overlay (1.0, 1.1, or 1.2) files to an OpenAPI 3.x spec, in the order given. Fails when an overlay target matches no node.'
+author: 'Elastic'
+
+branding:
+  icon: 'layers'
+  color: 'blue'
+
+inputs:
+  spec-path:
+    description: 'Repo-relative path to the OpenAPI 3.x spec (JSON or YAML). The action rewrites it in place unless output-path is set'
+    required: true
+  overlays:
+    description: 'Repo-relative paths to the overlay files, separated by spaces or newlines. The action applies them in the order given'
+    required: true
+  output-path:
+    description: 'Repo-relative path for the result. Defaults to spec-path'
+    required: false
+    default: ''
+  tool-version:
+    description: 'Version of the BinkyLabs.OpenApi.Overlays.Tool package to install'
+    required: false
+    default: '3.0.0'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        SPEC_PATH: ${{ inputs.spec-path }}
+        OVERLAYS: ${{ inputs.overlays }}
+        OUTPUT_PATH: ${{ inputs.output-path }}
+        TOOL_VERSION: ${{ inputs.tool-version }}
+      run: |
+        source "${GITHUB_ACTION_PATH}/../../scripts/validate-inputs.sh"
+
+        validate_path "$SPEC_PATH" "spec-path"
+        validate_path "$OUTPUT_PATH" "output-path"
+        validate_identifier "$TOOL_VERSION" "tool-version" '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+
+        if [ -z "$SPEC_PATH" ] || [ ! -f "$SPEC_PATH" ]; then
+          echo "::error::spec-path not found: ${SPEC_PATH}"
+          exit 1
+        fi
+
+        if [ -z "${OVERLAYS//[[:space:]]/}" ]; then
+          echo "::error::overlays is required"
+          exit 1
+        fi
+
+        for overlay in $OVERLAYS; do
+          validate_path "$overlay" "overlays"
+          if [ ! -f "$overlay" ]; then
+            echo "::error::overlay file not found: ${overlay}"
+            exit 1
+          fi
+        done
+
+    - name: Set up .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Install the overlay tool
+      shell: bash
+      env:
+        TOOL_VERSION: ${{ inputs.tool-version }}
+      run: dotnet tool install --tool-path "${RUNNER_TEMP}/overlay-tool" BinkyLabs.OpenApi.Overlays.Tool --version "${TOOL_VERSION}"
+
+    - name: Apply overlays
+      shell: bash
+      env:
+        SPEC_PATH: ${{ inputs.spec-path }}
+        OVERLAYS: ${{ inputs.overlays }}
+        OUTPUT_PATH: ${{ inputs.output-path }}
+      run: |
+        set -euo pipefail
+
+        OUTPUT_PATH="${OUTPUT_PATH:-$SPEC_PATH}"
+        RESULT="${RUNNER_TEMP}/overlay-result.${SPEC_PATH##*.}"
+
+        args=()
+        for overlay in $OVERLAYS; do
+          args+=(--overlay "$overlay")
+        done
+
+        # The tool's --strict flag reports a target that matches no node but still exits 0 (BinkyLabs/openapi-overlays-dotnet,
+        # v3.0.0), so fail on the warning that a normal run prints.
+        LOG="${RUNNER_TEMP}/overlay-tool.log"
+        "${RUNNER_TEMP}/overlay-tool/clio" apply "$SPEC_PATH" "${args[@]}" --output "$RESULT" --force 2>&1 | tee "$LOG"
+
+        if grep -q "matched 0 nodes" "$LOG"; then
+          echo "::error::An overlay target matched no node in ${SPEC_PATH}. Update or remove the overlay action"
+          exit 1
+        fi
+
+        mkdir -p "$(dirname "$OUTPUT_PATH")"
+        mv "$RESULT" "$OUTPUT_PATH"
