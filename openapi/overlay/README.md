@@ -37,5 +37,9 @@ The action installs [BinkyLabs.OpenApi.Overlays](https://github.com/BinkyLabs/op
   workflow instead of silently doing nothing. The tool's own `--strict` flag does not do this in version 3.0.0: it
   reports the target and still exits 0. The action therefore fails on the warning that a normal run prints.
 - **The input is OAS 3.x.** For a Swagger 2.0 spec, convert it to OAS 3.x first.
-- **The output keeps the input format.** A JSON spec stays JSON and a YAML spec stays YAML.
+- **The output keeps the input format.** A JSON spec stays JSON and a YAML spec stays YAML, so `output-path` must
+  use the same extension family as `spec-path`. The action indents JSON output with `jq` 1.7 or later when the runner
+  has it, which GitHub-hosted runners do.
+- **.NET:** GitHub-hosted runners already have a .NET SDK, so the action leaves the runner's .NET setup unchanged.
+  On a runner without a .NET SDK 8 or later, it installs .NET 10 with `actions/setup-dotnet`.
 - The action needs no secrets and only calls the public NuGet registry, so it is safe to run on fork PRs.

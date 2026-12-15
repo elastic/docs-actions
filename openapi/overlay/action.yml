@@ -50,6 +50,23 @@ runs:
           exit 1
         fi
 
+        # The tool writes the result in the input format, so the output must use the same format.
+        format_of() {
+          case "$1" in
+            *.json) echo json ;;
+            *.yaml|*.yml) echo yaml ;;
+            *) echo unknown ;;
+          esac
+        }
+        if [ "$(format_of "$SPEC_PATH")" == unknown ]; then
+          echo "::error::spec-path must end in .json, .yaml, or .yml: ${SPEC_PATH}"
+          exit 1
+        fi
+        if [ -n "$OUTPUT_PATH" ] && [ "$(format_of "$OUTPUT_PATH")" != "$(format_of "$SPEC_PATH")" ]; then
+          echo "::error::output-path must use the same format as spec-path (${SPEC_PATH} → ${OUTPUT_PATH})"
+          exit 1
+        fi
+
         for overlay in $OVERLAYS; do
           validate_path "$overlay" "overlays"
           if [ ! -f "$overlay" ]; then
@@ -58,13 +75,27 @@ runs:
           fi
         done
 
+    # GitHub-hosted runners ship .NET SDKs, so the action only installs one when none is usable,
+    # and leaves the caller's environment unchanged otherwise. The check and the install run in
+    # RUNNER_TEMP, outside the workspace, so a caller's global.json does not change which SDK they use.
+    - name: Check for a .NET SDK
+      id: dotnet
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        if command -v dotnet > /dev/null && dotnet --version 2> /dev/null | grep -qE '^([89]|[1-9][0-9])\.'; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Set up .NET
+      if: steps.dotnet.outputs.found != 'true'
       uses: actions/setup-dotnet@v6
       with:
         dotnet-version: '10.0.x'
 
     - name: Install the overlay tool
       shell: bash
+      working-directory: ${{ runner.temp }}
       env:
         TOOL_VERSION: ${{ inputs.tool-version }}
       run: dotnet tool install --tool-path "${RUNNER_TEMP}/overlay-tool" BinkyLabs.OpenApi.Overlays.Tool --version "${TOOL_VERSION}"
@@ -75,6 +106,7 @@ runs:
         SPEC_PATH: ${{ inputs.spec-path }}
         OVERLAYS: ${{ inputs.overlays }}
         OUTPUT_PATH: ${{ inputs.output-path }}
+        DOTNET_ROLL_FORWARD: Major # the tool targets .NET 8 to 10; let a newer runtime run it
       run: |
         set -euof pipefail
 
@@ -94,6 +126,12 @@ runs:
         if grep -q "matched 0 nodes" "$LOG"; then
           echo "::error::An overlay target matched no node in ${SPEC_PATH}. Update or remove the overlay action"
           exit 1
+        fi
+
+        # The tool writes JSON without indentation. jq 1.7 and later keep large numbers exactly as written.
+        if [[ "$RESULT" == *.json ]] && jq --version 2> /dev/null | grep -qE '^jq-(1\.([7-9]|[1-9][0-9])|[2-9])'; then
+          jq . "$RESULT" > "${RESULT}.indented"
+          mv "${RESULT}.indented" "$RESULT"
         fi
 
         mkdir -p "$(dirname "$OUTPUT_PATH")"
