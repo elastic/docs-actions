@@ -33,6 +33,7 @@ runs:
         OUTPUT_PATH: ${{ inputs.output-path }}
         TOOL_VERSION: ${{ inputs.tool-version }}
       run: |
+        set -f # overlays is split on whitespace below; never expand it as a glob
         source "${GITHUB_ACTION_PATH}/../../scripts/validate-inputs.sh"
 
         validate_path "$SPEC_PATH" "spec-path"
@@ -75,7 +76,7 @@ runs:
         OVERLAYS: ${{ inputs.overlays }}
         OUTPUT_PATH: ${{ inputs.output-path }}
       run: |
-        set -euo pipefail
+        set -euof pipefail
 
         OUTPUT_PATH="${OUTPUT_PATH:-$SPEC_PATH}"
         RESULT="${RUNNER_TEMP}/overlay-result.${SPEC_PATH##*.}"

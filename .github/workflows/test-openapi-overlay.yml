@@ -58,7 +58,7 @@ jobs:
       - name: Run overlay action
         id: overlay
         continue-on-error: true
-        uses: ./openapi/overlay
+        uses: ./openapi/overlay # zizmor: ignore[self-repository]
         with:
           spec-path: spec-under-test.yaml
           output-path: overlaid.yaml
