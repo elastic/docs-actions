@@ -1,17 +1,16 @@
 name: Docs Preview Cleanup
 
+# Deprecated: previews no longer create GitHub deployments, and the preview bucket
+# expires old previews. Kept as a no-op so callers pinned to @v1 do not fail.
+# Remove the calling workflow from your repository.
+
 on:
   workflow_call: ~
 
-permissions:
-  contents: none
-  deployments: write
-  id-token: write
+permissions: {}
 
 jobs:
   destroy:
     runs-on: ubuntu-slim
     steps:
-      - uses: elastic/docs-actions/docs-builder/preview/cleanup@v1
-        with:
-          pr-number: ${{ github.event.pull_request.number }}
+      - run: echo "::notice::docs-preview-cleanup is deprecated and does nothing. Remove the workflow that calls it."
