@@ -56,6 +56,8 @@ jobs:
           RUN_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
           RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        # shell: bash adds pipefail, so a failed gh api call in a pipe fails the step.
+        shell: bash
         run: |
           # Every value below comes from GitHub event fields or the API.
           # None of it is read from the pull request's files.
