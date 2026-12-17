@@ -33,6 +33,8 @@ Download-ready caller workflows for automated release notes are available in [`r
 
 Download-ready caller workflows for deterministic light or full review classification of docs pull requests are available in [`review-classifier/`](review-classifier/).
 
+Download-ready caller workflows for the informational `docs-approval` commit status are available in [`docs-approval/`](docs-approval/).
+
 ## Agentic workflows
 
 AI-powered [GitHub Agent Workflows](https://github.github.com/gh-aw/) for documentation tasks.

@@ -1,0 +1,184 @@
+name: Docs approval
+
+# Posts an informational `docs-approval` commit status on the head commit of a
+# pull request. This slice has no approval rules: the status is always green.
+# It records whether the PR author is a docs team member.
+#
+# The caller runs it on pull_request_target, on workflow_run after a
+# pull_request_review workflow, and on workflow_dispatch. It never checks out
+# or runs code from the pull request. It reads PR metadata through the API only.
+#
+# The verdict is a commit status because a check run from a workflow_run job
+# attaches to the default branch commit, not to the PR head.
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: 'Pull request to evaluate. Leave empty to use the triggering event.'
+        type: string
+        default: ''
+      mode:
+        description: 'dry-run or enforce. Empty means dry-run.'
+        type: string
+        default: ''
+      token-policy:
+        description: 'Token policy (Vault role) that grants members:read, used only to check docs team membership. Empty skips the lookup and records the membership as unknown.'
+        type: string
+        default: ''
+      docs-team:
+        description: 'Slug of the elastic org team that counts as the docs team. Child teams count too.'
+        type: string
+        default: 'docs'
+
+permissions: {}
+
+jobs:
+  status:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+      id-token: write
+    steps:
+      - name: Resolve pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PR_NUMBER: ${{ inputs.pr-number }}
+          EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_PULL_REQUESTS_JSON: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          RUN_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        # shell: bash adds pipefail, so a failed gh api call in a pipe fails the step.
+        shell: bash
+        run: |
+          # Every value below comes from GitHub event fields or the API.
+          # None of it is read from the pull request's files.
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            if [ "$RUN_EVENT" != "pull_request_review" ]; then
+              echo "::notice::Ignoring a workflow_run from the $RUN_EVENT event."
+              exit 0
+            fi
+            # Same-repo PRs are listed on the run. Fork PRs are not, so look the PR up by its head.
+            pr=$(jq -r '.[0].number // empty' <<< "$RUN_PULL_REQUESTS_JSON")
+            if [ -z "$pr" ]; then
+              # -X GET is required: gh api sends a POST when it gets -f fields.
+              pr=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="$RUN_HEAD_OWNER:$RUN_HEAD_BRANCH" -f per_page=100 \
+                | jq -r --arg repo "$RUN_HEAD_REPO" '[.[] | select(.head.repo.full_name == $repo)] | .[0].number // empty')
+            fi
+            if [ -z "$pr" ]; then
+              echo "::notice::No open pull request found for this review run."
+              exit 0
+            fi
+          else
+            pr="${INPUT_PR_NUMBER:-$EVENT_PR_NUMBER}"
+          fi
+          if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
+            echo "::error::Set the pr-number input to a pull request number or run on a pull_request_target event."
+            exit 1
+          fi
+          work="$RUNNER_TEMP/docs-approval"
+          mkdir -p "$work"
+          # Read the latest head SHA now. The event payload can be stale after a quick push.
+          gh api "repos/$GH_REPO/pulls/$pr" \
+            | jq '{number, head_sha: .head.sha, author: .user.login}' > "$work/pr.json"
+          {
+            echo "number=$pr"
+            jq -r '"head_sha=\(.head_sha)", "author=\(.author)"' "$work/pr.json"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout docs-actions scripts
+        if: steps.pr.outputs.number != ''
+        uses: actions/checkout@v7
+        with:
+          repository: elastic/docs-actions
+          # github.workflow_sha identifies the caller in a reusable workflow.
+          # The JSON round-trip works around actionlint#647 until actionlint supports this property.
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
+          sparse-checkout: docs-approval
+          path: _docs-actions
+          persist-credentials: false
+
+      # The token is minted after the PR metadata is read and goes only to the
+      # next step. It reads team membership and nothing else.
+      - name: Fetch ephemeral GitHub token
+        if: steps.pr.outputs.number != '' && inputs.token-policy != ''
+        continue-on-error: true
+        id: token
+        uses: elastic/ci-gh-actions/fetch-github-token@v1.5.4
+        with:
+          vault-instance: "ci-prod"
+          vault-role: ${{ inputs.token-policy }}
+
+      - name: Check docs team membership
+        id: member
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ORG: ${{ github.repository_owner }}
+          TEAM: ${{ inputs.docs-team }}
+          AUTHOR: ${{ steps.pr.outputs.author }}
+          WORK: ${{ runner.temp }}/docs-approval
+        run: |
+          state=unknown
+          if ! [[ "$AUTHOR" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]]; then
+            # Bot logins such as dependabot[bot] are never team members.
+            state=false
+          elif [ -z "$GH_TOKEN" ]; then
+            echo "::warning::No token. Docs team membership is unknown."
+          elif ! gh api "orgs/$ORG/teams/$TEAM" --silent 2> "$WORK/team.err"; then
+            # Without this check a token that cannot see the team would get a 404 below and read as "not a member".
+            echo "::warning::Cannot read team $ORG/$TEAM. Docs team membership is unknown."
+            cat "$WORK/team.err" >&2
+          elif resp=$(gh api "orgs/$ORG/teams/$TEAM/memberships/$AUTHOR" --jq .state 2> "$WORK/member.err"); then
+            if [ "$resp" = "active" ]; then state=true; else state=false; fi
+          elif grep -q 'HTTP 404' "$WORK/member.err"; then
+            state=false
+          else
+            echo "::warning::Team membership lookup failed. Docs team membership is unknown."
+            cat "$WORK/member.err" >&2
+          fi
+          echo "membership=$state" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate
+        id: evaluate
+        if: steps.pr.outputs.number != ''
+        env:
+          WORK: ${{ runner.temp }}/docs-approval
+          MEMBERSHIP: ${{ steps.member.outputs.membership }}
+          MODE: ${{ inputs.mode }}
+          TRIGGER: ${{ github.event_name }}
+          DOCS_TEAM: ${{ inputs.docs-team }}
+        run: |
+          python3 _docs-actions/docs-approval/approval.py \
+            --pr "$WORK/pr.json" \
+            --membership "$MEMBERSHIP" \
+            --mode "$MODE" \
+            --trigger "$TRIGGER" \
+            --docs-team "$DOCS_TEAM" \
+            --output "$WORK/decision.json" \
+            --summary "$WORK/summary.md"
+          cat "$WORK/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # One context per commit: a new post replaces the previous docs-approval entry.
+      - name: Post status
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORK: ${{ runner.temp }}/docs-approval
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api -X POST "repos/$GH_REPO/statuses/$HEAD_SHA" \
+            -f state="$(jq -r .state "$WORK/decision.json")" \
+            -f context=docs-approval \
+            -f description="$(jq -r .description "$WORK/decision.json")" \
+            -f target_url="$RUN_URL" > /dev/null

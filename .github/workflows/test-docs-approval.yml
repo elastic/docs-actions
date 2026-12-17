@@ -1,0 +1,31 @@
+name: test-docs-approval
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'docs-approval/**'
+      - '.github/workflows/docs-approval.yml'
+      - '.github/workflows/test-docs-approval.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs-approval/**'
+      - '.github/workflows/docs-approval.yml'
+      - '.github/workflows/test-docs-approval.yml'
+
+jobs:
+  unit:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run approval tests
+        working-directory: docs-approval
+        run: python3 -m unittest test_approval -v
