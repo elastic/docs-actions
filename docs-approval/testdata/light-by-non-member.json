@@ -1,0 +1,32 @@
+{
+  "author": "writer1",
+  "members": [
+    "writer1",
+    "writer2",
+    "reviewer1"
+  ],
+  "classification": {
+    "tier": "light",
+    "computed_tier": "full",
+    "override": "review: light",
+    "reasons": [
+      {
+        "id": "new-page",
+        "file": "a.md",
+        "value": null,
+        "detail": null
+      }
+    ]
+  },
+  "label_events": [
+    {
+      "event": "labeled",
+      "label": "review: light",
+      "actor": "outsider"
+    }
+  ],
+  "needs_approval": true,
+  "ids": [
+    "full-review"
+  ]
+}
