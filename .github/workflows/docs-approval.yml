@@ -89,9 +89,7 @@ jobs:
             | jq '{number, head_sha: .head.sha, author: .user.login}' > "$work/pr.json"
           {
             echo "number=$pr"
-            echo "head_sha=$(jq -r .head_sha "$work/pr.json")"
-            echo "author=$(jq -r .author "$work/pr.json")"
-            echo "work=$work"
+            jq -r '"head_sha=\(.head_sha)", "author=\(.author)"' "$work/pr.json"
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout docs-actions scripts
@@ -125,7 +123,7 @@ jobs:
           ORG: ${{ github.repository_owner }}
           TEAM: ${{ inputs.docs-team }}
           AUTHOR: ${{ steps.pr.outputs.author }}
-          WORK: ${{ steps.pr.outputs.work }}
+          WORK: ${{ runner.temp }}/docs-approval
         run: |
           state=unknown
           if ! [[ "$AUTHOR" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]]; then
@@ -151,7 +149,7 @@ jobs:
         id: evaluate
         if: steps.pr.outputs.number != ''
         env:
-          WORK: ${{ steps.pr.outputs.work }}
+          WORK: ${{ runner.temp }}/docs-approval
           MEMBERSHIP: ${{ steps.member.outputs.membership }}
           MODE: ${{ inputs.mode }}
           TRIGGER: ${{ github.event_name }}
@@ -173,7 +171,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          WORK: ${{ steps.pr.outputs.work }}
+          WORK: ${{ runner.temp }}/docs-approval
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -182,11 +180,3 @@ jobs:
             -f context=docs-approval \
             -f description="$(jq -r .description "$WORK/decision.json")" \
             -f target_url="$RUN_URL" > /dev/null
-
-      - name: Upload decision
-        if: steps.pr.outputs.number != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: docs-approval
-          path: ${{ steps.pr.outputs.work }}/decision.json
-          retention-days: 7

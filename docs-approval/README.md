@@ -23,7 +23,7 @@ The reusable workflow never checks out or runs PR code. It reads PR metadata thr
 
 ## Docs team membership
 
-The workflow checks whether the PR author belongs to the `docs` team of the `elastic` org (child teams count). It records `true`, `false`, or `unknown` in `decision.json` and the job summary. `unknown` means no token or no readable team, and it is never treated as `false`. Bot logins are `false`.
+The workflow checks whether the PR author belongs to the `docs` team of the `elastic` org (child teams count). It records `true`, `false`, or `unknown` in the job summary. `unknown` means no token or no readable team, and it is never treated as `false`. Bot logins are `false`.
 
 The check needs a token with `members: read`. Pass a token policy name in `token-policy`. The policy lives in `elastic/catalog-info` and is bound to the caller workflow on the default branch. The token is minted after the PR metadata is read and goes only to the membership step. Without a policy, the status still posts and membership is `unknown`.
 
@@ -42,16 +42,11 @@ Do not add a `paths` filter or a job-level `if` to the status job. A filtered wo
 
 ## Modes
 
-`mode` comes from the repository variable `DOCS_APPROVAL_MODE`: `dry-run` or `enforce`. Unset or empty means `dry-run`. In this slice both modes post the same green status, and the job summary and the `docs-approval` artifact (`decision.json`, kept 7 days) show the mode. Later slices use the mode to decide whether a rule can fail the status.
+`mode` comes from the repository variable `DOCS_APPROVAL_MODE`: `dry-run` or `enforce`. Unset or empty means `dry-run`. In this slice both modes post the same green status, and the job summary shows the mode. Later slices use the mode to decide whether a rule can fail the status.
 
 ## Inputs
 
-| Input | Default | Description |
-| --- | --- | --- |
-| `pr-number` | empty | PR to evaluate. Must match `^[0-9]+$`. Empty uses the triggering event. |
-| `mode` | empty | `dry-run` or `enforce`. Empty means `dry-run`. |
-| `token-policy` | empty | Vault role that grants `members: read`. Empty skips the membership lookup. |
-| `docs-team` | `docs` | Slug of the team that counts as the docs team. |
+The inputs and their defaults are in the `inputs:` block of [`docs-approval.yml`](../.github/workflows/docs-approval.yml).
 
 ## Tests
 

@@ -107,10 +107,6 @@ class CliTest(unittest.TestCase):
         code, _, _ = self.run_cli(PR, "maybe", "")
         self.assertEqual(code, 1)
 
-    def test_missing_pr_field_fails(self):
-        code, _, _ = self.run_cli({"number": 1, "head_sha": "", "author": "x"}, "true", "")
-        self.assertEqual(code, 1)
-
 
 if __name__ == "__main__":
     unittest.main()

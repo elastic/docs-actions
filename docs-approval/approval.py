@@ -50,7 +50,7 @@ def evaluate(pr, is_member, mode, trigger, docs_team):
     """Build the decision record. The state is always success."""
     return {
         "schema": SCHEMA,
-        "pr_number": int(pr["number"]),
+        "pr_number": pr["number"],
         "head_sha": pr["head_sha"],
         "author": pr["author"],
         "docs_team": docs_team,
@@ -94,11 +94,6 @@ def main(argv=None):
 
     with open(args.pr, encoding="utf-8") as f:
         pr = json.load(f)
-    for key in ("number", "head_sha", "author"):
-        if not pr.get(key):
-            print(f"::error::pr.json is missing {key}", file=sys.stderr)
-            return 1
-
     try:
         mode = parse_mode(args.mode)
         is_member = parse_membership(args.membership)
