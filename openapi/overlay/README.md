@@ -11,7 +11,7 @@ Apply OpenAPI Overlay (1.0, 1.1, or 1.2) files to an OpenAPI 3.x spec, in the or
 | `spec-path`    | Repo-relative path to the OpenAPI 3.x spec (JSON or YAML). The action rewrites it in place unless output-path is set  | `true`   | ` `     |
 | `overlays`     | Repo-relative paths to the overlay files, separated by spaces or newlines. The action applies them in the order given | `true`   | ` `     |
 | `output-path`  | Repo-relative path for the result. Defaults to spec-path                                                              | `false`  | ` `     |
-| `tool-version` | Version of the BinkyLabs.OpenApi.Overlays.Tool package to install                                                     | `false`  | `3.0.0` |
+| `tool-version` | Version of the BinkyLabs.OpenApi.Overlays.Tool package to install                                                     | `false`  | `3.0.1` |
 <!--/inputs-->
 
 ## Usage
