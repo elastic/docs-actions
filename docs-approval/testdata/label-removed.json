@@ -1,0 +1,30 @@
+{
+  "author": "writer1",
+  "members": [
+    "writer1",
+    "writer2",
+    "reviewer1"
+  ],
+  "classification": {
+    "tier": "light",
+    "computed_tier": "light",
+    "override": null,
+    "reasons": []
+  },
+  "label_events": [
+    {
+      "event": "labeled",
+      "label": "needs-docs-review",
+      "actor": "reviewer1"
+    },
+    {
+      "event": "unlabeled",
+      "label": "needs-docs-review",
+      "actor": "reviewer1"
+    }
+  ],
+  "needs_approval": true,
+  "ids": [
+    "needs-docs-review-label"
+  ]
+}
