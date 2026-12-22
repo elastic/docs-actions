@@ -1,0 +1,129 @@
+name: build-overlay-tool
+
+# Builds the BinkyLabs OpenAPI overlay tool (clio) with Native AOT, so CI agents without .NET can run it,
+# and publishes the binaries as a GitHub release of this repository.
+# Run it by hand with a tag or a commit of BinkyLabs/openapi-overlays-dotnet. The ref must include the
+# Native AOT fix (BinkyLabs/openapi-overlays-dotnet#509), which v3.0.1 does not. Release assets: clio-<platform> and clio-<platform>.sha256.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Tag (v3.0.2) or full commit SHA of BinkyLabs/openapi-overlays-dotnet to build'
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - '.github/workflows/build-overlay-tool.yml'
+
+permissions: {}
+
+env:
+  UPSTREAM: BinkyLabs/openapi-overlays-dotnet
+  # What a pull request builds. It is the commit of the upstream main that has the Native AOT fix.
+  PR_REF: 2f25e5456e292b968b65db744f4e7020476758f5
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Resolve the upstream commit
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref || env.PR_REF }}
+        run: |
+          if [[ ! "$REF" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?|[0-9a-f]{40})$ ]]; then
+            echo "::error::ref must be a v<major>.<minor>.<patch> tag or a full commit SHA, got '${REF}'"
+            exit 1
+          fi
+          sha="$(gh api "repos/${UPSTREAM}/commits/${REF}" --jq .sha)"
+          if [[ "$REF" == v* ]]; then tag="overlay-tool-${REF#v}"; else tag="overlay-tool-${sha:0:12}"; fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Building ${UPSTREAM}@${sha} as ${tag}" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build (${{ matrix.rid }})
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+          - rid: linux-arm64
+            os: ubuntu-24.04-arm
+          - rid: osx-arm64
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.x
+      - name: Install the native toolchain
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Publish with Native AOT
+        env:
+          RID: ${{ matrix.rid }}
+        run: dotnet publish src/tool/BinkyLabs.OpenApi.Overlays.Cli.csproj --configuration Release --framework net10.0 --runtime "$RID" -p:PublishAot=true -p:GeneratePackageOnBuild=false --output publish
+      - name: Smoke test
+        run: |
+          printf 'openapi: 3.0.3\ninfo: {title: t, version: "1"}\npaths: {}\n' > spec.yaml
+          printf 'overlay: 1.0.0\ninfo: {title: o, version: "1"}\nactions:\n  - target: $.info\n    update: {description: overlaid}\n' > overlay.yaml
+          ./publish/BinkyLabs.OpenApi.Overlays.Cli apply spec.yaml --overlay overlay.yaml --output result.yaml --force --strict
+          grep -q overlaid result.yaml
+          ./publish/BinkyLabs.OpenApi.Overlays.Cli --version
+      - name: Name the binary and write its checksum
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          mkdir dist
+          cp publish/BinkyLabs.OpenApi.Overlays.Cli "dist/clio-${RID}"
+          (cd dist && shasum -a 256 "clio-${RID}" > "clio-${RID}.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clio-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: clio-*
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          {
+            echo "Native AOT builds of [${UPSTREAM}](https://github.com/${UPSTREAM}) at commit \`${SHA}\`."
+            echo
+            echo "Check a download against its \`.sha256\` file, or pin the checksums below."
+            echo
+            echo '```'
+            cat dist/*.sha256
+            echo '```'
+          } > notes.md
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenAPI overlay tool ${TAG#overlay-tool-}" --notes-file notes.md --latest=false
