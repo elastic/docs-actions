@@ -112,7 +112,7 @@ jobs:
         if: steps.pr.outputs.number != '' && inputs.token-policy != ''
         continue-on-error: true
         id: token
-        uses: elastic/ci-gh-actions/fetch-github-token@v1.5.4
+        uses: elastic/ci-gh-actions/fetch-github-token@v1.5.5
         with:
           vault-instance: "ci-prod"
           vault-role: ${{ inputs.token-policy }}
