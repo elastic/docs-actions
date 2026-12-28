@@ -1,0 +1,19 @@
+{
+  "author": "outsider",
+  "members": [
+    "writer1",
+    "writer2",
+    "reviewer1"
+  ],
+  "classification": {
+    "tier": "light",
+    "computed_tier": "light",
+    "override": null,
+    "reasons": []
+  },
+  "label_events": [],
+  "needs_approval": true,
+  "ids": [
+    "author-not-docs-member"
+  ]
+}

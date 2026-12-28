@@ -1,0 +1,26 @@
+{
+  "author": "writer1",
+  "members": [
+    "writer1",
+    "writer2",
+    "reviewer1"
+  ],
+  "classification": {
+    "tier": "full",
+    "computed_tier": "full",
+    "override": null,
+    "reasons": [
+      {
+        "id": "new-page",
+        "file": "a.md",
+        "value": null,
+        "detail": null
+      }
+    ]
+  },
+  "label_events": [],
+  "needs_approval": true,
+  "ids": [
+    "full-review"
+  ]
+}

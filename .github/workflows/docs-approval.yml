@@ -1,8 +1,9 @@
 name: Docs approval
 
 # Posts an informational `docs-approval` commit status on the head commit of a
-# pull request. This slice has no approval rules: the status is always green.
-# It records whether the PR author is a docs team member.
+# pull request. The status is always green. It records whether the PR needs a
+# docs approval and why, in the job summary and the docs-approval-result
+# artifact. It does not count approvals yet.
 #
 # The caller runs it on pull_request_target, on workflow_run after a
 # pull_request_review workflow, and on workflow_dispatch. It never checks out
@@ -30,6 +31,10 @@ on:
         description: 'Slug of the elastic org team that counts as the docs team. Child teams count too.'
         type: string
         default: 'docs'
+      classifier-config:
+        description: 'Path to the review classifier rules in the caller repository. The workflow reads it from the default branch, or from the ref of a workflow_dispatch run.'
+        type: string
+        default: '.github/review-classifier.yml'
 
 permissions: {}
 
@@ -88,10 +93,10 @@ jobs:
           mkdir -p "$work"
           # Read the latest head SHA now. The event payload can be stale after a quick push.
           gh api "repos/$GH_REPO/pulls/$pr" \
-            | jq '{number, head_sha: .head.sha, author: .user.login}' > "$work/pr.json"
+            | jq '{number, head_sha: .head.sha, base_sha: .base.sha, author: .user.login, labels: [.labels[].name]}' > "$work/pr.json"
           {
             echo "number=$pr"
-            jq -r '"head_sha=\(.head_sha)", "author=\(.author)"' "$work/pr.json"
+            jq -r '"head_sha=\(.head_sha)", "base_sha=\(.base_sha)", "author=\(.author)"' "$work/pr.json"
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout docs-actions scripts
@@ -102,12 +107,14 @@ jobs:
           # github.workflow_sha identifies the caller in a reusable workflow.
           # The JSON round-trip works around actionlint#647 until actionlint supports this property.
           ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
-          sparse-checkout: docs-approval
+          sparse-checkout: |
+            docs-approval
+            review-classifier
           path: _docs-actions
           persist-credentials: false
 
       # The token is minted after the PR metadata is read and goes only to the
-      # next step. It reads team membership and nothing else.
+      # membership step. It reads team membership and nothing else.
       - name: Fetch ephemeral GitHub token
         if: steps.pr.outputs.number != '' && inputs.token-policy != ''
         continue-on-error: true
@@ -117,55 +124,185 @@ jobs:
           vault-instance: "ci-prod"
           vault-role: ${{ inputs.token-policy }}
 
-      - name: Check docs team membership
-        id: member
+      # members.json stays absent when the team cannot be read. The rule then
+      # records the membership as unknown, which is never treated as "not a member".
+      - name: List docs team members
         if: steps.pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           ORG: ${{ github.repository_owner }}
           TEAM: ${{ inputs.docs-team }}
-          AUTHOR: ${{ steps.pr.outputs.author }}
           WORK: ${{ runner.temp }}/docs-approval
+        # shell: bash adds pipefail, so a failed gh api call in a pipe fails the step.
+        shell: bash
         run: |
-          state=unknown
-          if ! [[ "$AUTHOR" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]]; then
-            # Bot logins such as dependabot[bot] are never team members.
-            state=false
-          elif [ -z "$GH_TOKEN" ]; then
+          if [ -z "$GH_TOKEN" ]; then
             echo "::warning::No token. Docs team membership is unknown."
           elif ! gh api "orgs/$ORG/teams/$TEAM" --silent 2> "$WORK/team.err"; then
-            # Without this check a token that cannot see the team would get a 404 below and read as "not a member".
             echo "::warning::Cannot read team $ORG/$TEAM. Docs team membership is unknown."
             cat "$WORK/team.err" >&2
-          elif resp=$(gh api "orgs/$ORG/teams/$TEAM/memberships/$AUTHOR" --jq .state 2> "$WORK/member.err"); then
-            if [ "$resp" = "active" ]; then state=true; else state=false; fi
-          elif grep -q 'HTTP 404' "$WORK/member.err"; then
-            state=false
+          # The default page size is 30. --paginate with per_page=100 reads every page, so a large team is never cut short.
+          # The members endpoint includes members of child teams.
+          elif gh api --paginate "orgs/$ORG/teams/$TEAM/members?per_page=100" --jq '.[].login' 2> "$WORK/members.err" \
+              | jq -R . | jq -s . > "$WORK/members.tmp"; then
+            mv "$WORK/members.tmp" "$WORK/members.json"
+            echo "Docs team members: $(jq length "$WORK/members.json")"
           else
-            echo "::warning::Team membership lookup failed. Docs team membership is unknown."
-            cat "$WORK/member.err" >&2
+            echo "::warning::Listing team members failed. Docs team membership is unknown."
+            cat "$WORK/members.err" >&2
           fi
-          echo "membership=$state" >> "$GITHUB_OUTPUT"
+
+      - name: Collect pull request data
+        id: collect
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+          CONFIG_PATH: ${{ inputs.classifier-config }}
+          # Never read rules from the PR head: a PR could change its own rules.
+          CONFIG_REF: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.repository.default_branch }}
+          WORK: ${{ runner.temp }}/docs-approval
+        # shell: bash adds pipefail, so a failed gh api call in a pipe fails the step.
+        shell: bash
+        run: |
+          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | {filename, status, previous_filename}' | jq -s . > "$WORK/files.json"
+          # "Ever applied" comes from the timeline: labeled events stay after the label is removed.
+          gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events?per_page=100" \
+            --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: .label.name, actor: .actor.login}' \
+            | jq -s . > "$WORK/label-events.json"
+          jq '.labels' "$WORK/pr.json" > "$WORK/labels.json"
+          if gh api -H 'Accept: application/vnd.github.raw' \
+              "repos/$GH_REPO/contents/${CONFIG_PATH}?ref=${CONFIG_REF}" > "$WORK/config.yml" 2> "$WORK/config.err"; then
+            yq -o=json '.' "$WORK/config.yml" > "$WORK/config.json"
+          elif grep -q 'HTTP 404' "$WORK/config.err"; then
+            echo "::notice::No $CONFIG_PATH at $CONFIG_REF. Using the default rules."
+          else
+            cat "$WORK/config.err" >&2
+            exit 1
+          fi
+          merge_base=$(gh api "repos/$GH_REPO/compare/${BASE_SHA}...${HEAD_SHA}" --jq .merge_base_commit.sha)
+          echo "merge_base=$merge_base" >> "$GITHUB_OUTPUT"
+          echo "Changed files: $(jq length "$WORK/files.json"), merge base: $merge_base"
+
+      # Fetch the PR head as git objects into an empty repository. There is no
+      # checkout and no work tree: no file from the PR is ever written to disk.
+      # This step holds the read-only workflow token through environment config
+      # only, so nothing is written to _pr/.git/config. It downloads every blob
+      # that the classifier reads, so the Classify step needs no token.
+      - name: Fetch pull request objects
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          MERGE_BASE: ${{ steps.collect.outputs.merge_base }}
+          WORK: ${{ runner.temp }}/docs-approval
+        shell: bash
+        run: |
+          git init -q _pr
+          git -C _pr remote add origin "$SERVER_URL/$GH_REPO"
+          git -C _pr config extensions.partialClone origin
+          git -C _pr config remote.origin.promisor true
+          git -C _pr config remote.origin.partialclonefilter blob:none
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          # Trees and commits only. Blobs come next, in batches.
+          git -C _pr fetch --no-tags --depth=1 --filter=blob:none origin "$HEAD_SHA" "$MERGE_BASE"
+          # Head and base blobs of the changed pages and redirect files, in one batch.
+          jq -r '.[] | .filename, (.previous_filename // empty)' "$WORK/files.json" \
+            | grep -E '(\.mdx?|/?redirects\.yml|/?_redirects)$' | sort -u > "$WORK/blob-paths.txt" || true
+          if [ -s "$WORK/blob-paths.txt" ]; then
+            tr '\n' '\0' < "$WORK/blob-paths.txt" \
+              | xargs -0 git -C _pr --literal-pathspecs diff --no-renames --stat "$MERGE_BASE" "$HEAD_SHA" -- > /dev/null
+          fi
+          # The shared-snippet rule reads every page in the head tree. Fetch them in one batch, but only when a snippet changed.
+          snippet_changed=$(python3 - "$WORK" <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "_docs-actions/review-classifier")
+          import classify
+          work = sys.argv[1]
+          path = os.path.join(work, "config.json")
+          config = classify.load_config(json.load(open(path)) if os.path.exists(path) else None)
+          is_snippet = classify.PathMatcher(config["snippet_patterns"])
+          files = json.load(open(os.path.join(work, "files.json")))
+          print(any(f["status"] != "removed" and f["filename"].endswith(".md") and is_snippet(f["filename"]) for f in files))
+          PY
+          )
+          if [ "$snippet_changed" = "True" ]; then
+            git -C _pr grep -l -F '{include}' "$HEAD_SHA" -- '*.md' > /dev/null || true
+          fi
+          if grep -qiE 'extraheader|authorization' _pr/.git/config; then
+            echo "::error::Credentials were written to _pr/.git/config."
+            exit 1
+          fi
+
+      # This step parses PR-controlled content (file names, front matter). It
+      # gets no credential of any kind: the job runs on pull_request_target with
+      # id-token: write, so env -i drops every variable except an allowlist,
+      # including the OIDC request variables. Git cannot download missing blobs
+      # without a token, and GIT_NO_LAZY_FETCH stops it from trying.
+      # Keep every token out of this step. test_approval.py checks it.
+      - name: Classify
+        id: classify
+        if: steps.pr.outputs.number != ''
+        continue-on-error: true
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          MERGE_BASE: ${{ steps.collect.outputs.merge_base }}
+          WORK: ${{ runner.temp }}/docs-approval
+        run: |
+          # env -u names the OIDC variables as well, in case the allowlist below is ever widened.
+          env -i -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
+            PATH="$PATH" HOME="$WORK" GIT_NO_LAZY_FETCH=1 \
+            python3 _docs-actions/review-classifier/classify.py \
+              --repo-root _pr \
+              --base-rev "$MERGE_BASE" \
+              --head-rev "$HEAD_SHA" \
+              --files "$WORK/files.json" \
+              --labels "$WORK/labels.json" \
+              --label-events "$WORK/label-events.json" \
+              --pr-number "$PR_NUMBER" \
+              --head-sha "$HEAD_SHA" \
+              --dry-run \
+              --output "$WORK/classification.json" \
+              --config "$WORK/config.json"
 
       - name: Evaluate
         id: evaluate
         if: steps.pr.outputs.number != ''
         env:
           WORK: ${{ runner.temp }}/docs-approval
-          MEMBERSHIP: ${{ steps.member.outputs.membership }}
           MODE: ${{ inputs.mode }}
           TRIGGER: ${{ github.event_name }}
           DOCS_TEAM: ${{ inputs.docs-team }}
         run: |
           python3 _docs-actions/docs-approval/approval.py \
             --pr "$WORK/pr.json" \
-            --membership "$MEMBERSHIP" \
+            --members "$WORK/members.json" \
+            --classification "$WORK/classification.json" \
+            --label-events "$WORK/label-events.json" \
             --mode "$MODE" \
             --trigger "$TRIGGER" \
             --docs-team "$DOCS_TEAM" \
-            --output "$WORK/decision.json" \
+            --output "$WORK/docs-approval-result.json" \
             --summary "$WORK/summary.md"
           cat "$WORK/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload result
+        if: steps.pr.outputs.number != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-approval-result
+          path: ${{ runner.temp }}/docs-approval/docs-approval-result.json
+          retention-days: 7
 
       # One context per commit: a new post replaces the previous docs-approval entry.
       - name: Post status
@@ -178,7 +315,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh api -X POST "repos/$GH_REPO/statuses/$HEAD_SHA" \
-            -f state="$(jq -r .state "$WORK/decision.json")" \
+            -f state="$(jq -r .state "$WORK/docs-approval-result.json")" \
             -f context=docs-approval \
-            -f description="$(jq -r .description "$WORK/decision.json")" \
+            -f description="$(jq -r .description "$WORK/docs-approval-result.json")" \
             -f target_url="$RUN_URL" > /dev/null
