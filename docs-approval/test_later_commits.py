@@ -129,7 +129,15 @@ class LaterCommitsTest(unittest.TestCase):
     def tier(self, head, pr_files):
         later = run_later(self.repo, head, [approve(self.approved)], pr_files)
         self.assertEqual(list(later), [self.approved])
-        return later[self.approved] and later[self.approved]["tier"]
+        # None means the range could not be classified. still_counting cancels on it, so a
+        # "kept" test must not pass on it.
+        self.assertIsNotNone(later[self.approved], "the range could not be classified")
+        return later[self.approved]["tier"]
+
+    def assert_kept(self, head, pr_files):
+        later = run_later(self.repo, head, [approve(self.approved)], pr_files)
+        kept, cancelled = approval.still_counting([{"login": "reviewer1", "commit": self.approved}], head, later)
+        self.assertEqual((len(kept), cancelled), (1, []), later)
 
     def test_approve_then_new_page_is_cancelled(self):
         head = self.repo.commit({"docs/new.md": "---\nnavigation_title: N\n---\n# N\n"}, "new page")
@@ -137,7 +145,7 @@ class LaterCommitsTest(unittest.TestCase):
 
     def test_approve_then_typo_fix_is_kept(self):
         head = self.repo.commit({"docs/a.md": PAGE.replace("Line 3.", "Line three.").replace("Line 4.", "Line four.")}, "typo")
-        self.assertNotEqual(self.tier(head, [modified("docs/a.md")]), "full")
+        self.assert_kept(head, [modified("docs/a.md")])
 
     def test_approve_then_update_from_main_is_kept(self):
         self.repo.git("switch", "-q", "main")
@@ -146,7 +154,7 @@ class LaterCommitsTest(unittest.TestCase):
         self.repo.git("switch", "-q", "pr")
         self.repo.git("merge", "-q", "--no-ff", "-m", "update from main", "main")
         head = self.repo.git("rev-parse", "HEAD")
-        self.assertNotEqual(self.tier(head, [modified("docs/a.md")]), "full")
+        self.assert_kept(head, [modified("docs/a.md")])
 
     def test_approve_then_move_page_to_snippets_is_cancelled(self):
         os.makedirs(os.path.join(self.repo.root, "docs", "_snippets"), exist_ok=True)
