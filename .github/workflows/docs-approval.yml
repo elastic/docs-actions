@@ -260,10 +260,15 @@ jobs:
           PY
           while read -r sha; do
             [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
-            # "ahead" means the head descends from the approved commit. A 404 leaves the status empty.
-            relation=$(gh api "repos/$GH_REPO/compare/$sha...$HEAD_SHA" --jq .status 2> /dev/null || true)
+            # "ahead" means the head descends from the approved commit. A 404 means GitHub no longer
+            # has the commit. Any other failure fails the step, so a rate limit or a 5xx is never
+            # mistaken for a force-push.
+            if ! relation=$(gh api "repos/$GH_REPO/compare/$sha...$HEAD_SHA" --jq .status 2> "$WORK/compare.err"); then
+              grep -q 'HTTP 404' "$WORK/compare.err" || { cat "$WORK/compare.err" >&2; exit 1; }
+              relation="not found"
+            fi
             if [ "$relation" != "ahead" ] && [ "$relation" != "identical" ]; then
-              echo "::notice::Approved commit $sha is not in the history of $HEAD_SHA (${relation:-not found})."
+              echo "::notice::Approved commit $sha is not in the history of $HEAD_SHA ($relation)."
               continue
             fi
             if ! git -C _pr fetch --no-tags --depth=1 --filter=blob:none origin "$sha"; then

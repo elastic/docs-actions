@@ -382,6 +382,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotIn('select(.state == "APPROVED")', step)
         self.assertIn('compare/$sha...$HEAD_SHA" --jq .status', step)
         self.assertLess(step.index("compare/$sha...$HEAD_SHA"), step.index('fetch --no-tags --depth=1 --filter=blob:none origin "$sha"'))
+        # Only a 404 means the commit is gone. Any other failure must fail the step.
+        self.assertIn("grep -q 'HTTP 404'", step)
+        self.assertNotIn("|| true", step[step.index("compare/$sha"):step.index("fetch --no-tags --depth=1 --filter=blob:none origin \"$sha\"")])
         for relation in ("ahead", "identical"):
             self.assertIn(f'"{relation}"', step)
 
