@@ -4,7 +4,8 @@ name: Docs approval
 # pull request. The status is always green. It records whether the PR needs a
 # docs approval and why, in the job summary and the docs-approval-result
 # artifact. It also says whether the PR already has an approval that counts, and
-# whether the status would pass or fail. It never fails yet.
+# whether the status would pass or fail. An approval stops counting when the
+# commits after it need full review. It never fails yet.
 #
 # The caller runs it on pull_request_target, on workflow_run after a
 # pull_request_review workflow, and on workflow_dispatch. It never checks out
@@ -242,6 +243,22 @@ jobs:
           if [ "$snippet_changed" = "True" ]; then
             git -C _pr grep -l -F '{include}' "$HEAD_SHA" -- '*.md' > /dev/null || true
           fi
+          # Commits that carry an approval, to classify what came after them. A commit
+          # that a force-push removed cannot be fetched, and that cancels its approval.
+          jq -r '.[] | select(.state == "APPROVED") | .commit // empty' "$WORK/reviews.json" \
+            | sort -u | grep -vx "$HEAD_SHA" > "$WORK/approved-commits.txt" || true
+          while read -r sha; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+            if ! git -C _pr fetch --no-tags --depth=1 --filter=blob:none origin "$sha"; then
+              echo "::notice::Approved commit $sha is gone."
+              continue
+            fi
+            # Blobs of the pages that differ between the approved commit and the head.
+            if [ -s "$WORK/blob-paths.txt" ]; then
+              tr '\n' '\0' < "$WORK/blob-paths.txt" \
+                | xargs -0 git -C _pr --literal-pathspecs diff --no-renames --stat "$sha" "$HEAD_SHA" -- > /dev/null
+            fi
+          done < "$WORK/approved-commits.txt"
           if grep -qiE 'extraheader|authorization' _pr/.git/config; then
             echo "::error::Credentials were written to _pr/.git/config."
             exit 1
@@ -279,6 +296,31 @@ jobs:
               --output "$WORK/classification.json" \
               --config "$WORK/config.json"
 
+      # Classifies the changes between each approved commit and the head. Same
+      # isolation as Classify: no credential of any kind, and no labels, so a
+      # light label cannot override the range. A missing result cancels the
+      # approvals of older commits.
+      # Keep every token out of this step. test_approval.py checks it.
+      - name: Classify later commits
+        id: later
+        if: steps.pr.outputs.number != ''
+        continue-on-error: true
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          WORK: ${{ runner.temp }}/docs-approval
+        run: |
+          env -i -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
+            PATH="$PATH" HOME="$WORK" GIT_NO_LAZY_FETCH=1 \
+            python3 _docs-actions/docs-approval/later_commits.py \
+              --repo-root _pr \
+              --head-sha "$HEAD_SHA" \
+              --pr-number "$PR_NUMBER" \
+              --reviews "$WORK/reviews.json" \
+              --files "$WORK/files.json" \
+              --config "$WORK/config.json" \
+              --output "$WORK/later.json"
+
       - name: Evaluate
         id: evaluate
         if: steps.pr.outputs.number != ''
@@ -294,6 +336,7 @@ jobs:
             --classification "$WORK/classification.json" \
             --label-events "$WORK/label-events.json" \
             --reviews "$WORK/reviews.json" \
+            --later "$WORK/later.json" \
             --mode "$MODE" \
             --trigger "$TRIGGER" \
             --docs-team "$DOCS_TEAM" \

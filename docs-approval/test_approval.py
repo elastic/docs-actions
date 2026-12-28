@@ -158,7 +158,7 @@ class EvaluateTest(unittest.TestCase):
         self.assertTrue(d["needs_approval"])
         self.assertEqual(ids(d["reasons"]), [approval.FULL_REVIEW])
         self.assertEqual(d["trigger"], "workflow_run")
-        self.assertEqual(d["schema"], 3)
+        self.assertEqual(d["schema"], 4)
 
     def test_description_fits_the_status_limit(self):
         reasons = [{"id": "x" * 60, "detail": ""}] * 4
@@ -187,7 +187,7 @@ class EvaluateTest(unittest.TestCase):
             d = approval.evaluate(dict(PR, author=author), members, c["classification"], [], "dry-run", "x", "docs", reviews)
             return d["verdict"], d["verdict_reason"], d["state"]
         self.assertEqual(verdict("octocat", [])[0], approval.WOULD_FAIL)
-        self.assertEqual(verdict("octocat", [{"login": "reviewer1", "state": "APPROVED", "commit": "c"}])[:2],
+        self.assertEqual(verdict("octocat", [{"login": "reviewer1", "state": "APPROVED", "commit": PR["head_sha"]}])[:2],
                          (approval.WOULD_PASS, "approved by reviewer1"))
         reason = verdict("octocat", None)
         self.assertEqual(reason[0], approval.WOULD_FAIL)
@@ -303,13 +303,14 @@ class CliTest(unittest.TestCase):
         self.assertEqual(decision["reasons"], [])
 
     def test_summary_lists_the_approvals_that_count(self):
-        reviews = [{"login": "reviewer1", "state": "APPROVED", "commit": "abc123"}]
+        head = PR["head_sha"]
+        reviews = [{"login": "reviewer1", "state": "APPROVED", "commit": head}]
         code, decision, summary = self.run_cli(PR, ["octocat", "reviewer1"], case("full-review")["classification"], [], "", reviews)
         self.assertEqual(code, 0)
         self.assertEqual(decision["verdict"], approval.WOULD_PASS)
-        self.assertEqual(decision["approvals"], [{"login": "reviewer1", "commit": "abc123"}])
+        self.assertEqual(decision["approvals"], [{"login": "reviewer1", "commit": head}])
         self.assertIn("**would pass**, approved by reviewer1", summary)
-        self.assertIn("`reviewer1` at `abc123`", summary)
+        self.assertIn(f"`reviewer1` at `{head}`", summary)
 
     def test_missing_reviews_fail_closed(self):
         code, decision, summary = self.run_cli(PR, ["octocat"], case("full-review")["classification"], [])
@@ -354,13 +355,28 @@ class WorkflowTest(unittest.TestCase):
                 with self.subTest(name):
                     self.assertIn("shell: bash", step)
 
-    def test_classify_step_holds_no_token(self):
-        step = workflow_steps()["Classify"]
-        for needle in ("GH_TOKEN", "GITHUB_TOKEN", "github.token", "steps.token", "secrets."):
-            self.assertNotIn(needle, step)
-        self.assertIn("env -i", step)
-        self.assertIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", step)
-        self.assertIn("ACTIONS_ID_TOKEN_REQUEST_URL", step)
+    def test_classify_steps_hold_no_token(self):
+        for name in ("Classify", "Classify later commits"):
+            step = workflow_steps()[name]
+            with self.subTest(name):
+                for needle in ("GH_TOKEN", "GITHUB_TOKEN", "github.token", "steps.token", "secrets."):
+                    self.assertNotIn(needle, step)
+                self.assertIn("env -i", step)
+                self.assertIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", step)
+                self.assertIn("ACTIONS_ID_TOKEN_REQUEST_URL", step)
+                self.assertIn("GIT_NO_LAZY_FETCH=1", step)
+
+    def test_later_commits_are_classified_without_labels(self):
+        step = workflow_steps()["Classify later commits"]
+        self.assertNotIn("--labels", step)
+        self.assertNotIn("--label-events", step)
+        self.assertIn("later_commits.py", step)
+        self.assertIn('--later "$WORK/later.json"', workflow_steps()["Evaluate"])
+
+    def test_approved_commits_are_fetched_before_classifying(self):
+        step = workflow_steps()["Fetch pull request objects"]
+        self.assertIn("approved-commits.txt", step)
+        self.assertIn('fetch --no-tags --depth=1 --filter=blob:none origin "$sha"', step)
 
     def test_vault_token_goes_only_to_the_members_step(self):
         for name, step in workflow_steps().items():
