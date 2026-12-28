@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Evaluate the docs-approval status for one pull request.
 
-The rule says whether the PR needs a docs approval and why. The state is still
-always "success" and the status is informational. This slice does not count
-approvals.
+The rule says whether the PR needs a docs approval and why, and whether it
+already has an approval that counts. The state is still always "success" and the
+status is informational. The verdict says what the status would be.
 
 The rule is a set of pure functions over plain data (see approval_reasons). It
 reads only data that the workflow collected through the GitHub API, and the
@@ -16,10 +16,15 @@ import argparse
 import json
 import sys
 
-SCHEMA = 2
+SCHEMA = 3
 MODES = ("dry-run", "enforce")
 DESCRIPTION_MAX = 140
 NEEDS_REVIEW_LABEL = "needs-docs-review"
+
+# Review states that carry an opinion. A later COMMENTED review is not one.
+OPINIONATED = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
+WOULD_PASS = "would-pass"
+WOULD_FAIL = "would-fail"
 
 # Reason ids. Later slices add their own ids and leave these alone.
 AUTHOR_NOT_MEMBER = "author-not-docs-member"
@@ -113,6 +118,51 @@ def approval_reasons(author, members, classification, label_events):
     return reasons
 
 
+def latest_opinions(reviews):
+    """Each reviewer's latest approval, change request or dismissal.
+
+    reviews is [{login, state, commit}] in submission order, as the REST API
+    lists them. A dismissed review keeps its place and has the state DISMISSED.
+    Comments and pending reviews are ignored, so a later comment leaves an
+    approval standing. The result maps lowercase login to the review.
+    """
+    latest = {}
+    for review in reviews:
+        if review.get("state") in OPINIONATED and review.get("login"):
+            latest[review["login"].lower()] = review
+    return latest
+
+
+def counting_approvals(author, members, reviews):
+    """Approvals that count: the reviewer's latest opinion is an approval and
+    the reviewer is a docs member other than the PR author.
+
+    Unknown membership never counts. Returns [{login, commit}].
+    """
+    approvals = []
+    for login, review in latest_opinions(reviews).items():
+        if review["state"] != "APPROVED" or login == (author or "").lower():
+            continue
+        if is_docs_member(login, members) is True:
+            approvals.append({"login": review["login"], "commit": review.get("commit")})
+    return approvals
+
+
+def approval_verdict(reasons, approvals, reviews_known=True):
+    """What the status would be: {result, reason}.
+
+    reasons come from approval_reasons. approvals come from counting_approvals.
+    Reviews that could not be read count as no approval.
+    """
+    if not reasons:
+        return {"result": WOULD_PASS, "reason": "no docs approval is needed"}
+    if approvals:
+        return {"result": WOULD_PASS, "reason": "approved by " + ", ".join(a["login"] for a in approvals)}
+    if not reviews_known:
+        return {"result": WOULD_FAIL, "reason": "a docs approval is needed and the reviews could not be read"}
+    return {"result": WOULD_FAIL, "reason": "a docs approval is needed and none counts"}
+
+
 def _full_detail(classification):
     if classification.get("computed_tier") != "full":
         return f"the `{classification['override']}` label set full review"
@@ -120,18 +170,25 @@ def _full_detail(classification):
     return "the change classifies as full review" + (f": {', '.join(triggers)}" if triggers else "")
 
 
-def describe(reasons, mode):
+def describe(reasons, verdict, mode):
     suffix = " (dry-run)" if mode == "dry-run" else ""
     if not reasons:
         text = "No docs approval needed"
+    elif verdict["result"] == WOULD_PASS:
+        text = "Would pass: " + verdict["reason"]
     else:
-        text = "Docs approval needed: " + ", ".join(r["id"] for r in reasons)
+        text = "Would fail, docs approval needed: " + ", ".join(r["id"] for r in reasons)
     return (text + suffix)[:DESCRIPTION_MAX]
 
 
-def evaluate(pr, members, classification, label_events, mode, trigger, docs_team):
-    """Build the decision record. The state is always success."""
+def evaluate(pr, members, classification, label_events, mode, trigger, docs_team, reviews=None):
+    """Build the decision record. The state is always success.
+
+    reviews is None when the reviews could not be read.
+    """
     reasons = approval_reasons(pr["author"], members, classification, label_events)
+    approvals = counting_approvals(pr["author"], members, reviews or [])
+    verdict = approval_verdict(reasons, approvals, reviews is not None)
     return {
         "schema": SCHEMA,
         "pr_number": pr["number"],
@@ -142,10 +199,13 @@ def evaluate(pr, members, classification, label_events, mode, trigger, docs_team
         "tier": classification.get("tier") if classification else None,
         "needs_approval": bool(reasons),
         "reasons": reasons,
+        "approvals": approvals,
+        "verdict": verdict["result"],
+        "verdict_reason": verdict["reason"],
         "mode": mode,
         "trigger": trigger,
         "state": "success",
-        "description": describe(reasons, mode),
+        "description": describe(reasons, verdict, mode),
     }
 
 
@@ -156,7 +216,8 @@ def render_summary(decision):
         f"## docs-approval for PR #{decision['pr_number']}",
         "",
         f"- Docs approval: **{verdict}**",
-        f"- Status: `{decision['state']}` (informational, approvals are not counted yet)",
+        f"- Verdict: **{decision['verdict'].replace('-', ' ')}**, {decision['verdict_reason']}",
+        f"- Status: `{decision['state']}` (informational, always green for now)",
         f"- Mode: `{decision['mode']}`",
         f"- Head SHA: `{decision['head_sha']}`",
         f"- Author: `{decision['author']}`",
@@ -168,6 +229,10 @@ def render_summary(decision):
     if decision["reasons"]:
         lines.append("Reasons:")
         lines.extend(f"- `{r['id']}`: {r['detail']}" for r in decision["reasons"])
+        lines.append("")
+    if decision["approvals"]:
+        lines.append("Approvals that count:")
+        lines.extend(f"- `{a['login']}` at `{a['commit']}`" for a in decision["approvals"])
         lines.append("")
     if decision["mode"] == "dry-run":
         lines.append("Dry run: the status above is the one that gets posted. Set `DOCS_APPROVAL_MODE` to `enforce` to change the mode.")
@@ -193,6 +258,7 @@ def main(argv=None):
     parser.add_argument("--members", help="JSON list of docs team logins. Missing, empty or null means unknown")
     parser.add_argument("--classification", help="classify.py decision JSON. Missing means unavailable")
     parser.add_argument("--label-events", help="JSON list of {event, label, actor}")
+    parser.add_argument("--reviews", help="JSON list of {login, state, commit} in submission order. Missing means unreadable")
     parser.add_argument("--mode", default="", help="dry-run or enforce. Empty means dry-run")
     parser.add_argument("--trigger", required=True, help="the event that started the run")
     parser.add_argument("--docs-team", required=True)
@@ -206,13 +272,14 @@ def main(argv=None):
         members = _load(args.members, None)
         classification = _load(args.classification, None)
         label_events = _load(args.label_events, [])
+        reviews = _load(args.reviews, None)
     except (ValueError, OSError) as e:
         print(f"::error::{e}", file=sys.stderr)
         return 1
     if members is not None:
         members = frozenset(m.lower() for m in members)
 
-    decision = evaluate(pr, members, classification, label_events, mode, args.trigger, args.docs_team)
+    decision = evaluate(pr, members, classification, label_events, mode, args.trigger, args.docs_team, reviews)
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(decision, f, indent=2)
         f.write("\n")

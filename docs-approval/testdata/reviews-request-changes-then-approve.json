@@ -1,0 +1,23 @@
+{
+  "author": "writer1",
+  "members": [
+    "writer1",
+    "writer2",
+    "reviewer1"
+  ],
+  "reviews": [
+    {
+      "login": "reviewer1",
+      "state": "CHANGES_REQUESTED",
+      "commit": "c1"
+    },
+    {
+      "login": "reviewer1",
+      "state": "APPROVED",
+      "commit": "c2"
+    }
+  ],
+  "counts": [
+    "reviewer1"
+  ]
+}

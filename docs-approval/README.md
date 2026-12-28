@@ -1,6 +1,6 @@
 # Docs approval status
 
-Posts a `docs-approval` commit status on every docs pull request, on the head commit. The status is always green and informational. It follows pushes, label changes, and review events, for same-repo and fork PRs. It records whether the PR needs a docs approval and why, in the job summary and in a `docs-approval-result` artifact (`docs-approval-result.json`). It does not count approvals yet. Tracking issues: https://github.com/elastic/docs-eng-team/issues/1341 and https://github.com/elastic/docs-eng-team/issues/1342.
+Posts a `docs-approval` commit status on every docs pull request, on the head commit. The status is always green and informational. It follows pushes, label changes, and review events, for same-repo and fork PRs. It records whether the PR needs a docs approval and why, in the job summary and in a `docs-approval-result` artifact (`docs-approval-result.json`). It also says whether the PR already has an approval that counts, and whether the status would pass or fail. It never fails yet. Tracking issues: https://github.com/elastic/docs-eng-team/issues/1341, https://github.com/elastic/docs-eng-team/issues/1342 and https://github.com/elastic/docs-eng-team/issues/1343.
 
 ## How it works
 
@@ -35,7 +35,16 @@ A PR needs a docs approval when any of these hold. Each one adds a reason to the
 
 "Ever applied" and "who applied" come from the `labeled` events in the PR timeline. The rule lives in `approval.py`, as pure functions over plain data: `approval_reasons(author, members, classification, label_events)` returns the reasons, and `light_override(...)` decides whether a light label counts. `classify.py` is unchanged: its advisory labels still treat any human-applied label as an override. The stricter rule applies here only.
 
-The result looks like this: `needs_approval`, `reasons` (`id` and `detail`), `tier`, `author_is_docs_member`, plus the PR, mode and trigger.
+## Which approvals count
+
+Only when an approval is needed. An approval counts when all of these hold:
+
+- Its reviewer is a docs team member and not the PR author. Unknown membership and bots never count.
+- It is the reviewer's latest approval, change request or dismissal. A later change request or a dismissal cancels it. A later comment does not.
+
+`counting_approvals(author, members, reviews)` returns the approvals that count. `reviews` is `[{login, state, commit}]` in submission order, from `GET /pulls/{n}/reviews`. `approval_verdict(reasons, approvals)` turns that into `would-pass` or `would-fail` with a reason. A PR that needs no approval would pass. Reviews that cannot be read count as no approval.
+
+The result looks like this: `needs_approval`, `reasons` (`id` and `detail`), `approvals` (`login` and `commit`), `verdict`, `verdict_reason`, `tier`, `author_is_docs_member`, plus the PR, mode and trigger.
 
 ## How the classifier runs
 

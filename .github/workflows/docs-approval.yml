@@ -3,7 +3,8 @@ name: Docs approval
 # Posts an informational `docs-approval` commit status on the head commit of a
 # pull request. The status is always green. It records whether the PR needs a
 # docs approval and why, in the job summary and the docs-approval-result
-# artifact. It does not count approvals yet.
+# artifact. It also says whether the PR already has an approval that counts, and
+# whether the status would pass or fail. It never fails yet.
 #
 # The caller runs it on pull_request_target, on workflow_run after a
 # pull_request_review workflow, and on workflow_dispatch. It never checks out
@@ -174,6 +175,9 @@ jobs:
           gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events?per_page=100" \
             --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: .label.name, actor: .actor.login}' \
             | jq -s . > "$WORK/label-events.json"
+          # Reviews in submission order. The rule picks each reviewer's latest opinion. A dismissed review keeps its place with the state DISMISSED.
+          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/reviews?per_page=100" \
+            --jq '.[] | {login: .user.login, state, commit: .commit_id}' | jq -s . > "$WORK/reviews.json"
           jq '.labels' "$WORK/pr.json" > "$WORK/labels.json"
           if gh api -H 'Accept: application/vnd.github.raw' \
               "repos/$GH_REPO/contents/${CONFIG_PATH}?ref=${CONFIG_REF}" > "$WORK/config.yml" 2> "$WORK/config.err"; then
@@ -289,6 +293,7 @@ jobs:
             --members "$WORK/members.json" \
             --classification "$WORK/classification.json" \
             --label-events "$WORK/label-events.json" \
+            --reviews "$WORK/reviews.json" \
             --mode "$MODE" \
             --trigger "$TRIGGER" \
             --docs-team "$DOCS_TEAM" \
