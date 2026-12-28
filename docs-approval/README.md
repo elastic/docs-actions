@@ -89,6 +89,24 @@ Then register a token policy bound to `<org>/<repo>/.github/workflows/docs-appro
 
 Do not add a `paths` filter or a job-level `if` to the status job. A filtered workflow leaves a required status pending, and a skipped job counts as a success.
 
+## Backtest
+
+`backtest.py` replays the rules over the PRs merged in the last 90 days, to find rule bugs before the live trial. It imports `approval.py`, `later_commits.py` and `classify.py`, so it runs the real rules, on each PR as it stood at merge: the final head, its label events, and every review with the commit it was made on.
+
+```bash
+git -C ../docs-content fetch origin main
+python3 backtest.py --repo elastic/docs-content --repo-root ../docs-content \
+  --config ../docs-content/.github/review-classifier.yml --days 90 --csv backtest.csv --json backtest.json
+```
+
+It needs `gh`, and `yq` or PyYAML to read the config. The clone needs its history. A blobless clone works, and 90 days takes about 20 minutes.
+
+- One row per merged PR, with the tier, the reasons, the verdict, the approvals that counted and the approvals it actually had. A PR that cannot be replayed stays in the report as an error row. The run exits 1 when the row count differs from the number of merged PRs that GitHub reports.
+- A PR the status would have blocked gets a `cause`: `no-approval`, `approved-but-not-counting` (author, non-member or changes requested), `cancelled-by-later-commits`, or `cancelled-commit-gone` (a force-push left the head without the approved commit).
+- A PR that needed no approval and still got one from a docs member is counted as `saved`. That is the expected saving.
+- Team membership is today's, not the membership at merge time.
+- Ancestry is checked in the clone, where the workflow asks the compare API. Reviews and label events are read up to 100 each, and a PR with more is flagged `truncated`.
+
 ## Modes
 
 `mode` comes from the repository variable `DOCS_APPROVAL_MODE`: `dry-run` or `enforce`. Unset or empty means `dry-run`. In this slice both modes post the same green status, and the job summary shows the mode and the verdict. Later slices use the mode to decide whether a rule can fail the status.
@@ -100,5 +118,5 @@ The inputs and their defaults are in the `inputs:` block of [`docs-approval.yml`
 ## Tests
 
 ```bash
-cd docs-approval && python3 -m unittest test_approval test_later_commits -v
+cd docs-approval && python3 -m unittest test_approval test_later_commits test_backtest -v
 ```

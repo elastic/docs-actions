@@ -169,7 +169,8 @@ def still_counting(approvals, head_sha, later):
         if decision is None:
             cancelled.append({**approval, "reason": "the approved commit is gone or the later commits could not be classified"})
         elif decision.get("tier") == "full":
-            cancelled.append({**approval, "reason": "the commits pushed after it need full review"})
+            triggers = ", ".join(sorted({r["id"] for r in decision.get("reasons", [])}))
+            cancelled.append({**approval, "reason": "the commits pushed after it need full review" + (f": {triggers}" if triggers else "")})
         else:
             kept.append(approval)
     return kept, cancelled
