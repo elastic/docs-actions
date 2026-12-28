@@ -11,7 +11,10 @@ Only files that the PR itself changes are classified. Merging main into the
 branch puts main's files in the range, and they are none of the PR's business.
 
 It needs no token. It reads git objects that an earlier step fetched into
---repo-root and never runs anything from them.
+--repo-root and never runs anything from them. That step fetches an approved
+commit only when the head descends from it, because the repository is shallow and
+a commit that a force-push removed can still exist on GitHub. A commit that is
+not in the repository is therefore one that is not in the PR's history.
 """
 
 import argparse

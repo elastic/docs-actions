@@ -54,7 +54,7 @@ Only when an approval is needed. An approval counts when all of these hold:
 | A new page, or another full-review change | Cancelled |
 | A typo fix or other light change | Kept |
 | An update from `main` | Kept. Only files that the PR itself changes are classified, so `main`'s files and `large-scope` do not count. |
-| A force-push that removed the approved commit | Cancelled. The commit cannot be fetched. This is fail-closed. Revisit if the backtest (https://github.com/elastic/docs-eng-team/issues/1346) shows it is noisy. |
+| A force-push that removed the approved commit | Cancelled. The fetch step asks the compare API whether the head descends from the approved commit, and does not fetch it when it does not, even if GitHub still has it. This is fail-closed. Revisit if the backtest (https://github.com/elastic/docs-eng-team/issues/1346) shows it is noisy. |
 | The range could not be classified | Cancelled |
 
 The range is classified with no labels, so a human `review: light` label cannot lower it. A file that `main` and the PR both changed counts as changed in the range. A page that a later commit renames shows as a deleted and an added page, which is full review.

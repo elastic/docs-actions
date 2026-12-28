@@ -243,12 +243,20 @@ jobs:
           if [ "$snippet_changed" = "True" ]; then
             git -C _pr grep -l -F '{include}' "$HEAD_SHA" -- '*.md' > /dev/null || true
           fi
-          # Commits that carry an approval, to classify what came after them. A commit
-          # that a force-push removed cannot be fetched, and that cancels its approval.
+          # Commits that carry an approval, to classify what came after them. Only a commit
+          # that is still in the PR's history is fetched. A force-push can leave the old
+          # commit fetchable, so ancestry comes from the compare API. A commit that is not
+          # fetched cancels its approval.
           jq -r '.[] | select(.state == "APPROVED") | .commit // empty' "$WORK/reviews.json" \
             | sort -u | grep -vx "$HEAD_SHA" > "$WORK/approved-commits.txt" || true
           while read -r sha; do
             [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+            # "ahead" means the head descends from the approved commit. A 404 leaves the status empty.
+            relation=$(gh api "repos/$GH_REPO/compare/$sha...$HEAD_SHA" --jq .status 2> /dev/null || true)
+            if [ "$relation" != "ahead" ] && [ "$relation" != "identical" ]; then
+              echo "::notice::Approved commit $sha is not in the history of $HEAD_SHA (${relation:-not found})."
+              continue
+            fi
             if ! git -C _pr fetch --no-tags --depth=1 --filter=blob:none origin "$sha"; then
               echo "::notice::Approved commit $sha is gone."
               continue

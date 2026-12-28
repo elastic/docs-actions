@@ -378,6 +378,14 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("approved-commits.txt", step)
         self.assertIn('fetch --no-tags --depth=1 --filter=blob:none origin "$sha"', step)
 
+    def test_only_approved_commits_in_the_history_are_fetched(self):
+        # A force-pushed commit can stay fetchable, so ancestry decides, not existence.
+        step = workflow_steps()["Fetch pull request objects"]
+        self.assertIn('compare/$sha...$HEAD_SHA" --jq .status', step)
+        self.assertLess(step.index("compare/$sha...$HEAD_SHA"), step.index('fetch --no-tags --depth=1 --filter=blob:none origin "$sha"'))
+        for relation in ("ahead", "identical"):
+            self.assertIn(f'"{relation}"', step)
+
     def test_vault_token_goes_only_to_the_members_step(self):
         for name, step in workflow_steps().items():
             if name != "List docs team members":
