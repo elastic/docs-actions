@@ -364,10 +364,11 @@ When a finding depends on interpreting lifecycle, version-range, or dimension ru
 Apply these rules after verification:
 
 - Every page should include page-level `applies_to` frontmatter.
-- Page-level `applies_to` should use one primary dimension: Stack/Serverless (`stack`, `serverless`), Deployment (`deployment` with deployment subkeys and, where documented, `serverless`), or Product (`product` with documented product subkeys). Section-level and inline annotations can use a different dimension when needed to clarify local exceptions.
+- Page-level `applies_to` should use one primary dimension: Cloud (`cloud`), Stack/Serverless (`stack`, `serverless`), Deployment (`deployment` with deployment subkeys and, where documented, `serverless`), or Product (`product` with documented product subkeys). Overview pages that disambiguate which features are available in which contexts can tag keys from more than one dimension at the page level. Section-level and inline annotations can use a different dimension when needed to clarify local exceptions.
 - Lifecycle values must match the verified reference. Current published states include `preview`, `beta`, `ga`, `deprecated`, `removed`, and `unavailable`, but do not rely on this list without fetching the reference or reading a local schema during the run.
 - Version values must use documented formats, such as major/minor versions, exact versions, ranges, or greater-than-or-equal versions, according to the verified reference.
 - `ech` is the current key for Elastic Cloud Hosted. Treat `ess` as deprecated in new or updated content unless local build constraints require it.
+- `cloud` marks features of the Elastic Cloud platform layer, such as organizations and billing. Like `serverless`, it is unversioned and takes a lifecycle only.
 - Validate version semantics: only one version per lifecycle, only one open-ended `+` lifecycle per key, exact versions use `=x.x` or `=x.x.x`, ranges use one hyphen with no spaces, range starts must be less than or equal to ends, and ranges must not overlap.
 - Do not write version numbers in prose next to `applies_to` badges. Let the badge carry version applicability.
 - Section-level annotations belong immediately after a heading and apply until the next heading of the same or higher level. Do not put inline annotations in headings.
@@ -375,7 +376,8 @@ Apply these rules after verification:
 - Badge placement should match the element: frontmatter for page-level, after headings for section-level, at the beginning of list items when the whole item varies, at the end of a definition-list term when the whole item varies, and in the first column or relevant cell for tables.
 - Use `applies-switch` tabs only when code blocks or workflows differ entirely between contexts.
 - Do not require `unavailable` when omission already communicates that the content does not apply. Report `unavailable` misuse only when the page creates a high risk of user confusion or contradicts the published guidance.
-- Do not flag dimension choices unless the page-level `applies_to` clearly mixes primary dimensions, contradicts `products`, or conflicts with the page's documented scope.
+- Do not flag dimension choices unless the page-level `applies_to` clearly mixes primary dimensions on a page that is not an overview that disambiguates features across contexts, contradicts `products`, or conflicts with the page's documented scope.
+- Report a page as a `cloud` migration candidate when its page-level `applies_to` is `ech` or `ess` plus `serverless` and the page is about the account, organization, authentication, or billing. Do not report pages that configure or manage a specific deployment or project, pages where the two lifecycles differ, or pages about the pricing of a single product. The suggested fix replaces the pair with `cloud`; it does not add `cloud` next to the pair.
 - Do not add or require tags for typo fixes, formatting changes, information architecture changes, or sections whose applicability is already established by a parent tag.
 
 Only call `noop` if you cannot produce any high-confidence findings from verified rules.
@@ -389,8 +391,9 @@ Categories (use exactly these strings):
 - `invalid-applies-to-value` — recognized structure but a value (product, deployment, lifecycle stage) that is not in the allowed vocabulary.
 - `inconsistent-applies-to` — `applies_to` contradicts other frontmatter (e.g., `products:` says one thing, `applies_to:` another).
 - `outdated-applies-to` — references a deployment or lifecycle value that is deprecated per the verified reference.
+- `cloud-migration-candidate` — page-level `ech` or `ess` plus `serverless` on a page about the Elastic Cloud platform layer, which `cloud` should replace. Always `confidence: medium`.
 
-These five are the complete category allowlist for this sweep (see the **Findings contract**).
+These six are the complete category allowlist for this sweep (see the **Findings contract**).
 
 For each finding extract `file`, `line`, `category`, `severity`, `confidence`, `evidence`, and `suggested_fix` when you can produce a concrete YAML snippet confidently. Set `confidence` per the **Findings contract**: syntax and value errors verified against the published reference are usually `high`; dimension-choice or convention judgments are usually `medium`.
 
