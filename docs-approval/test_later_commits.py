@@ -55,6 +55,10 @@ def modified(path):
     return {"filename": path, "status": "modified"}
 
 
+def added(path):
+    return {"filename": path, "status": "added"}
+
+
 class StillCountingTest(unittest.TestCase):
     A = {"login": "reviewer1", "commit": "old"}
 
@@ -109,6 +113,8 @@ class RangeFilesTest(unittest.TestCase):
         renamed = [{"filename": "docs/_snippets/a.md", "status": "renamed", "previous_filename": "docs/a.md"}]
         self.assertEqual(later_commits.range_files(entries, renamed), entries)
 
+
+class ApprovedCommitsTest(unittest.TestCase):
     def test_only_the_latest_approvals_of_other_commits_are_checked(self):
         reviews = [approve("c1"), approve("c2", "writer2"), {"login": "writer2", "state": "CHANGES_REQUESTED", "commit": "c3"},
                    approve("head", "writer3")]
@@ -126,22 +132,29 @@ class LaterCommitsTest(unittest.TestCase):
         self.repo.git("switch", "-q", "-c", "pr")
         self.approved = self.repo.commit({"docs/a.md": PAGE.replace("Line 3.", "Line three.")}, "pr work")
 
-    def tier(self, head, pr_files):
+    def later_for(self, head, pr_files):
+        """The approved commit's entry in the map. None means the range could not be classified,
+        which still_counting treats as a cancel, so no test may pass on it by accident."""
         later = run_later(self.repo, head, [approve(self.approved)], pr_files)
         self.assertEqual(list(later), [self.approved])
-        # None means the range could not be classified. still_counting cancels on it, so a
-        # "kept" test must not pass on it.
         self.assertIsNotNone(later[self.approved], "the range could not be classified")
-        return later[self.approved]["tier"]
+        return later[self.approved]
+
+    def tier(self, head, pr_files):
+        return self.later_for(head, pr_files)["tier"]
 
     def assert_kept(self, head, pr_files):
-        later = run_later(self.repo, head, [approve(self.approved)], pr_files)
+        later = {self.approved: self.later_for(head, pr_files)}
         kept, cancelled = approval.still_counting([{"login": "reviewer1", "commit": self.approved}], head, later)
         self.assertEqual((len(kept), cancelled), (1, []), later)
 
-    def test_approve_then_new_page_is_cancelled(self):
+    def add_new_page(self):
+        """Push a new page. Returns the head and the PR's files."""
         head = self.repo.commit({"docs/new.md": "---\nnavigation_title: N\n---\n# N\n"}, "new page")
-        self.assertEqual(self.tier(head, [modified("docs/a.md"), {"filename": "docs/new.md", "status": "added"}]), "full")
+        return head, [modified("docs/a.md"), added("docs/new.md")]
+
+    def test_approve_then_new_page_is_cancelled(self):
+        self.assertEqual(self.tier(*self.add_new_page()), "full")
 
     def test_approve_then_typo_fix_is_kept(self):
         head = self.repo.commit({"docs/a.md": PAGE.replace("Line 3.", "Line three.").replace("Line 4.", "Line four.")}, "typo")
@@ -168,14 +181,10 @@ class LaterCommitsTest(unittest.TestCase):
         head = self.repo.commit({"docs/a.md": PAGE + "More.\n"}, "after force-push")
         gone = "f" * 40  # an approved commit that the repository no longer has
         later = run_later(self.repo, head, [approve(gone)], [modified("docs/a.md")])
-        self.assertEqual(later, {gone: None})
-        kept, cancelled = approval.still_counting([{"login": "reviewer1", "commit": gone}], head, later)
-        self.assertEqual(kept, [])
-        self.assertEqual(len(cancelled), 1)
+        self.assertEqual(later, {gone: None})  # still_counting cancels on None, see StillCountingTest
 
     def test_end_to_end_verdict(self):
-        head = self.repo.commit({"docs/new.md": "---\nnavigation_title: N\n---\n# N\n"}, "new page")
-        files = [modified("docs/a.md"), {"filename": "docs/new.md", "status": "added"}]
+        head, files = self.add_new_page()
         reviews = [approve(self.approved)]
         later = run_later(self.repo, head, reviews, files)
         full = {"tier": "full", "computed_tier": "full", "override": None, "reasons": []}
