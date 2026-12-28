@@ -34,8 +34,12 @@ def parse_name_status(output):
 
 
 def range_files(entries, pr_files):
-    """The changed files of the range that the PR itself changes."""
-    wanted = {f["filename"] for f in pr_files}
+    """The changed files of the range that the PR itself changes.
+
+    GitHub lists a rename under its new name, and the range shows a deletion under
+    the old one, so both names count.
+    """
+    wanted = {name for f in pr_files for name in (f["filename"], f.get("previous_filename")) if name}
     return [e for e in entries if e["filename"] in wanted]
 
 

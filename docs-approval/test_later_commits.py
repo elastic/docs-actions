@@ -102,6 +102,13 @@ class RangeFilesTest(unittest.TestCase):
         entries = [{"filename": "docs/a.md", "status": "M"}, {"filename": "docs/from-main.md", "status": "A"}]
         self.assertEqual(later_commits.range_files(entries, [modified("docs/a.md")]), entries[:1])
 
+    def test_the_old_name_of_a_pr_rename_is_kept(self):
+        # GitHub lists a rename under its new name. With --no-renames the range shows
+        # the deletion under the old name, and that deletion must stay.
+        entries = [{"filename": "docs/a.md", "status": "D"}, {"filename": "docs/_snippets/a.md", "status": "A"}]
+        renamed = [{"filename": "docs/_snippets/a.md", "status": "renamed", "previous_filename": "docs/a.md"}]
+        self.assertEqual(later_commits.range_files(entries, renamed), entries)
+
     def test_only_the_latest_approvals_of_other_commits_are_checked(self):
         reviews = [approve("c1"), approve("c2", "writer2"), {"login": "writer2", "state": "CHANGES_REQUESTED", "commit": "c3"},
                    approve("head", "writer3")]
@@ -140,6 +147,14 @@ class LaterCommitsTest(unittest.TestCase):
         self.repo.git("merge", "-q", "--no-ff", "-m", "update from main", "main")
         head = self.repo.git("rev-parse", "HEAD")
         self.assertNotEqual(self.tier(head, [modified("docs/a.md")]), "full")
+
+    def test_approve_then_move_page_to_snippets_is_cancelled(self):
+        os.makedirs(os.path.join(self.repo.root, "docs", "_snippets"), exist_ok=True)
+        self.repo.git("mv", "docs/a.md", "docs/_snippets/a.md")
+        self.repo.git("commit", "-q", "-m", "move to snippets")
+        head = self.repo.git("rev-parse", "HEAD")
+        renamed = [{"filename": "docs/_snippets/a.md", "status": "renamed", "previous_filename": "docs/a.md"}]
+        self.assertEqual(self.tier(head, renamed), "full")
 
     def test_approve_then_force_push_is_cancelled(self):
         head = self.repo.commit({"docs/a.md": PAGE + "More.\n"}, "after force-push")
