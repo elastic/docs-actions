@@ -71,6 +71,11 @@ class StillCountingTest(unittest.TestCase):
         self.assertEqual(kept, [])
         self.assertIn("need full review", cancelled[0]["reason"])
 
+    def test_the_cancel_reason_names_what_triggered_full_review(self):
+        later = {"old": {"tier": "full", "reasons": [{"id": "new-page"}, {"id": "applies-to-modified"}, {"id": "new-page"}]}}
+        _, cancelled = approval.still_counting([self.A], "head", later)
+        self.assertEqual(cancelled[0]["reason"], "the commits pushed after it need full review: applies-to-modified, new-page")
+
     def test_light_review_after_the_approval_keeps_it(self):
         for tier in ("light", "skip"):
             with self.subTest(tier):
