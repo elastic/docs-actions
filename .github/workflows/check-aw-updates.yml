@@ -15,7 +15,7 @@ jobs:
     steps:
       - name: Create ephemeral GitHub token
         id: create-token
-        uses: elastic/oblt-actions/github/create-token@v1.44.0
+        uses: elastic/oblt-actions/github/create-token@v1.44.1
         with:
           token-policy: token-policy-8749eaab83f2
 
