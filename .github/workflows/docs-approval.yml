@@ -220,13 +220,15 @@ jobs:
           export GIT_CONFIG_VALUE_0
           # Trees and commits only. Blobs come next, in batches.
           git -C _pr fetch --no-tags --depth=1 --filter=blob:none origin "$HEAD_SHA" "$MERGE_BASE"
-          # Head and base blobs of the changed pages and redirect files, in one batch.
+          # Blobs of the changed pages and redirect files on both sides of a range, in one batch.
           jq -r '.[] | .filename, (.previous_filename // empty)' "$WORK/files.json" \
             | grep -E '(\.mdx?|/?redirects\.yml|/?_redirects)$' | sort -u > "$WORK/blob-paths.txt" || true
-          if [ -s "$WORK/blob-paths.txt" ]; then
+          fetch_blobs() {
+            [ -s "$WORK/blob-paths.txt" ] || return 0
             tr '\n' '\0' < "$WORK/blob-paths.txt" \
-              | xargs -0 git -C _pr --literal-pathspecs diff --no-renames --stat "$MERGE_BASE" "$HEAD_SHA" -- > /dev/null
-          fi
+              | xargs -0 git -C _pr --literal-pathspecs diff --no-renames --stat "$1" "$HEAD_SHA" -- > /dev/null
+          }
+          fetch_blobs "$MERGE_BASE"
           # The shared-snippet rule reads every page in the head tree. Fetch them in one batch, but only when a snippet changed.
           snippet_changed=$(python3 - "$WORK" <<'PY'
           import json, os, sys
@@ -268,11 +270,7 @@ jobs:
               echo "::notice::Approved commit $sha is gone."
               continue
             fi
-            # Blobs of the pages that differ between the approved commit and the head.
-            if [ -s "$WORK/blob-paths.txt" ]; then
-              tr '\n' '\0' < "$WORK/blob-paths.txt" \
-                | xargs -0 git -C _pr --literal-pathspecs diff --no-renames --stat "$sha" "$HEAD_SHA" -- > /dev/null
-            fi
+            fetch_blobs "$sha"
           done < "$WORK/approved-commits.txt"
           if grep -qiE 'extraheader|authorization' _pr/.git/config; then
             echo "::error::Credentials were written to _pr/.git/config."
