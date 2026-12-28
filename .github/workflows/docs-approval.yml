@@ -4,7 +4,8 @@ name: Docs approval
 # pull request. The status is always green. It records whether the PR needs a
 # docs approval and why, in the job summary and the docs-approval-result
 # artifact. It also says whether the PR already has an approval that counts, and
-# whether the status would pass or fail. It never fails yet.
+# whether the status would pass or fail. An approval stops counting when the
+# commits after it need full review. It never fails yet.
 #
 # The caller runs it on pull_request_target, on workflow_run after a
 # pull_request_review workflow, and on workflow_dispatch. It never checks out
@@ -219,13 +220,15 @@ jobs:
           export GIT_CONFIG_VALUE_0
           # Trees and commits only. Blobs come next, in batches.
           git -C _pr fetch --no-tags --depth=1 --filter=blob:none origin "$HEAD_SHA" "$MERGE_BASE"
-          # Head and base blobs of the changed pages and redirect files, in one batch.
+          # Blobs of the changed pages and redirect files on both sides of a range, in one batch.
           jq -r '.[] | .filename, (.previous_filename // empty)' "$WORK/files.json" \
             | grep -E '(\.mdx?|/?redirects\.yml|/?_redirects)$' | sort -u > "$WORK/blob-paths.txt" || true
-          if [ -s "$WORK/blob-paths.txt" ]; then
+          fetch_blobs() {
+            [ -s "$WORK/blob-paths.txt" ] || return 0
             tr '\n' '\0' < "$WORK/blob-paths.txt" \
-              | xargs -0 git -C _pr --literal-pathspecs diff --no-renames --stat "$MERGE_BASE" "$HEAD_SHA" -- > /dev/null
-          fi
+              | xargs -0 git -C _pr --literal-pathspecs diff --no-renames --stat "$1" "$HEAD_SHA" -- > /dev/null
+          }
+          fetch_blobs "$MERGE_BASE"
           # The shared-snippet rule reads every page in the head tree. Fetch them in one batch, but only when a snippet changed.
           snippet_changed=$(python3 - "$WORK" <<'PY'
           import json, os, sys
@@ -242,6 +245,38 @@ jobs:
           if [ "$snippet_changed" = "True" ]; then
             git -C _pr grep -l -F '{include}' "$HEAD_SHA" -- '*.md' > /dev/null || true
           fi
+          # Commits that carry an approval, to classify what came after them. Only a commit
+          # that is still in the PR's history is fetched. A force-push can leave the old
+          # commit fetchable, so ancestry comes from the compare API. A commit that is not
+          # fetched cancels its approval.
+          # later_commits.approved_commits is the one rule: the latest approval of each reviewer, except the head.
+          python3 - "$WORK" "$HEAD_SHA" <<'PY' > "$WORK/approved-commits.txt"
+          import json, os, sys
+          sys.path.insert(0, "_docs-actions/docs-approval")
+          import later_commits
+          work, head_sha = sys.argv[1:3]
+          reviews = json.load(open(os.path.join(work, "reviews.json")))
+          print(*later_commits.approved_commits(reviews, head_sha), sep="\n")
+          PY
+          while read -r sha; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+            # "ahead" means the head descends from the approved commit. A 404 means GitHub no longer
+            # has the commit. Any other failure fails the step, so a rate limit or a 5xx is never
+            # mistaken for a force-push.
+            if ! relation=$(gh api "repos/$GH_REPO/compare/$sha...$HEAD_SHA" --jq .status 2> "$WORK/compare.err"); then
+              grep -q 'HTTP 404' "$WORK/compare.err" || { cat "$WORK/compare.err" >&2; exit 1; }
+              relation="not found"
+            fi
+            if [ "$relation" != "ahead" ] && [ "$relation" != "identical" ]; then
+              echo "::notice::Approved commit $sha is not in the history of $HEAD_SHA ($relation)."
+              continue
+            fi
+            if ! git -C _pr fetch --no-tags --depth=1 --filter=blob:none origin "$sha"; then
+              echo "::notice::Approved commit $sha is gone."
+              continue
+            fi
+            fetch_blobs "$sha"
+          done < "$WORK/approved-commits.txt"
           if grep -qiE 'extraheader|authorization' _pr/.git/config; then
             echo "::error::Credentials were written to _pr/.git/config."
             exit 1
@@ -279,6 +314,31 @@ jobs:
               --output "$WORK/classification.json" \
               --config "$WORK/config.json"
 
+      # Classifies the changes between each approved commit and the head. Same
+      # isolation as Classify: no credential of any kind, and no labels, so a
+      # light label cannot override the range. A missing result cancels the
+      # approvals of older commits.
+      # Keep every token out of this step. test_approval.py checks it.
+      - name: Classify later commits
+        id: later
+        if: steps.pr.outputs.number != ''
+        continue-on-error: true
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          WORK: ${{ runner.temp }}/docs-approval
+        run: |
+          env -i -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
+            PATH="$PATH" HOME="$WORK" GIT_NO_LAZY_FETCH=1 \
+            python3 _docs-actions/docs-approval/later_commits.py \
+              --repo-root _pr \
+              --head-sha "$HEAD_SHA" \
+              --pr-number "$PR_NUMBER" \
+              --reviews "$WORK/reviews.json" \
+              --files "$WORK/files.json" \
+              --config "$WORK/config.json" \
+              --output "$WORK/later.json"
+
       - name: Evaluate
         id: evaluate
         if: steps.pr.outputs.number != ''
@@ -294,6 +354,7 @@ jobs:
             --classification "$WORK/classification.json" \
             --label-events "$WORK/label-events.json" \
             --reviews "$WORK/reviews.json" \
+            --later "$WORK/later.json" \
             --mode "$MODE" \
             --trigger "$TRIGGER" \
             --docs-team "$DOCS_TEAM" \

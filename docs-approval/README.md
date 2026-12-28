@@ -1,6 +1,6 @@
 # Docs approval status
 
-Posts a `docs-approval` commit status on every docs pull request, on the head commit. The status is always green and informational. It follows pushes, label changes, and review events, for same-repo and fork PRs. It records whether the PR needs a docs approval and why, in the job summary and in a `docs-approval-result` artifact (`docs-approval-result.json`). It also says whether the PR already has an approval that counts, and whether the status would pass or fail. It never fails yet. Tracking issues: https://github.com/elastic/docs-eng-team/issues/1341, https://github.com/elastic/docs-eng-team/issues/1342 and https://github.com/elastic/docs-eng-team/issues/1343.
+Posts a `docs-approval` commit status on every docs pull request, on the head commit. The status is always green and informational. It follows pushes, label changes, and review events, for same-repo and fork PRs. It records whether the PR needs a docs approval and why, in the job summary and in a `docs-approval-result` artifact (`docs-approval-result.json`). It also says whether the PR already has an approval that counts, and whether the status would pass or fail. It never fails yet. Tracking issues: https://github.com/elastic/docs-eng-team/issues/1341, https://github.com/elastic/docs-eng-team/issues/1342, https://github.com/elastic/docs-eng-team/issues/1343 and https://github.com/elastic/docs-eng-team/issues/1344.
 
 ## How it works
 
@@ -41,10 +41,27 @@ Only when an approval is needed. An approval counts when all of these hold:
 
 - Its reviewer is a docs team member and not the PR author. Unknown membership and bots never count.
 - It is the reviewer's latest approval, change request or dismissal. A later change request or a dismissal cancels it. A later comment does not.
+- The commits pushed after it would not, on their own, need full review. See the next section.
 
 `counting_approvals(author, members, reviews)` returns the approvals that count. `reviews` is `[{login, state, commit}]` in submission order, from `GET /pulls/{n}/reviews`. `approval_verdict(reasons, approvals)` turns that into `would-pass` or `would-fail` with a reason. A PR that needs no approval would pass. Reviews that cannot be read count as no approval.
 
-The result looks like this: `needs_approval`, `reasons` (`id` and `detail`), `approvals` (`login` and `commit`), `verdict`, `verdict_reason`, `tier`, `author_is_docs_member`, plus the PR, mode and trigger.
+## Approvals after later commits
+
+`later_commits.py` checks each approved commit against the PR head. It runs `classify.py` over the changes between the two commits, and an approval stops counting when that range needs full review:
+
+| Later commits | Approval |
+| --- | --- |
+| A new page, or another full-review change | Cancelled |
+| A typo fix or other light change | Kept |
+| An update from `main` | Kept. Only files that the PR itself changes are classified, so `main`'s files and `large-scope` do not count. |
+| A force-push that removed the approved commit | Cancelled. The fetch step asks the compare API whether the head descends from the approved commit, and does not fetch it when it does not, even if GitHub still has it. This is fail-closed. Revisit if the backtest (https://github.com/elastic/docs-eng-team/issues/1346) shows it is noisy. |
+| The range could not be classified | Cancelled |
+
+The range is classified with no labels, so a human `review: light` label cannot lower it. A file that `main` and the PR both changed counts as changed in the range. A page that a later commit renames shows as a deleted and an added page, which is full review.
+
+The fetch step downloads the approved commits and the blobs that differ, and the helper step runs like Classify: through `env -i`, with no token and no OIDC variables. The helper writes `later.json`, a map from each approved commit to the classification or `null`, and `approval.still_counting(approvals, head_sha, later)` splits the approvals into kept and cancelled.
+
+The result looks like this: `needs_approval`, `reasons` (`id` and `detail`), `approvals` (`login` and `commit`), `cancelled_approvals` (the same plus a `reason`), `verdict`, `verdict_reason`, `tier`, `author_is_docs_member`, plus the PR, mode and trigger.
 
 ## How the classifier runs
 
@@ -83,5 +100,5 @@ The inputs and their defaults are in the `inputs:` block of [`docs-approval.yml`
 ## Tests
 
 ```bash
-cd docs-approval && python3 -m unittest test_approval -v
+cd docs-approval && python3 -m unittest test_approval test_later_commits -v
 ```

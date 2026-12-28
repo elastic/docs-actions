@@ -3,7 +3,9 @@
 
 The rule says whether the PR needs a docs approval and why, and whether it
 already has an approval that counts. The state is still always "success" and the
-status is informational. The verdict says what the status would be.
+status is informational. The verdict says what the status would be. An approval
+stops counting when the commits pushed after it would, on their own, need full
+review, or when the approved commit no longer exists.
 
 The rule is a set of pure functions over plain data (see approval_reasons). It
 reads only data that the workflow collected through the GitHub API, and the
@@ -16,7 +18,7 @@ import argparse
 import json
 import sys
 
-SCHEMA = 3
+SCHEMA = 4
 MODES = ("dry-run", "enforce")
 DESCRIPTION_MAX = 140
 NEEDS_REVIEW_LABEL = "needs-docs-review"
@@ -148,11 +150,36 @@ def counting_approvals(author, members, reviews):
     return approvals
 
 
-def approval_verdict(reasons, approvals, reviews_known=True):
+def still_counting(approvals, head_sha, later):
+    """Split approvals into (kept, cancelled) by what was pushed after them.
+
+    later maps an approved commit to classify.py's decision for the changes
+    between that commit and the PR head, or to None when the commit is missing
+    (a force-push removed it) or the range could not be classified. Both cancel
+    the approval, which is fail-closed. An approval of the head commit has no
+    later commits and always stays. Each cancelled entry gets a `reason`.
+    """
+    kept, cancelled = [], []
+    for approval in approvals:
+        commit = approval.get("commit")
+        if commit == head_sha:
+            kept.append(approval)
+            continue
+        decision = later.get(commit)
+        if decision is None:
+            cancelled.append({**approval, "reason": "the approved commit is gone or the later commits could not be classified"})
+        elif decision.get("tier") == "full":
+            cancelled.append({**approval, "reason": "the commits pushed after it need full review"})
+        else:
+            kept.append(approval)
+    return kept, cancelled
+
+
+def approval_verdict(reasons, approvals, reviews_known=True, cancelled=()):
     """What the status would be: {result, reason}.
 
-    reasons come from approval_reasons. approvals come from counting_approvals.
-    Reviews that could not be read count as no approval.
+    reasons come from approval_reasons. approvals come from counting_approvals
+    and still_counting. Reviews that could not be read count as no approval.
     """
     if not reasons:
         return {"result": WOULD_PASS, "reason": "no docs approval is needed"}
@@ -160,6 +187,9 @@ def approval_verdict(reasons, approvals, reviews_known=True):
         return {"result": WOULD_PASS, "reason": "approved by " + ", ".join(a["login"] for a in approvals)}
     if not reviews_known:
         return {"result": WOULD_FAIL, "reason": "a docs approval is needed and the reviews could not be read"}
+    if cancelled:
+        who = ", ".join(c["login"] for c in cancelled)
+        return {"result": WOULD_FAIL, "reason": f"a docs approval is needed and the approval by {who} was cancelled by later commits"}
     return {"result": WOULD_FAIL, "reason": "a docs approval is needed and none counts"}
 
 
@@ -181,14 +211,17 @@ def describe(reasons, verdict, mode):
     return (text + suffix)[:DESCRIPTION_MAX]
 
 
-def evaluate(pr, members, classification, label_events, mode, trigger, docs_team, reviews=None):
+def evaluate(pr, members, classification, label_events, mode, trigger, docs_team, reviews=None, later=None):
     """Build the decision record. The state is always success.
 
-    reviews is None when the reviews could not be read.
+    reviews is None when the reviews could not be read. later is the map that
+    still_counting takes. None means no commit was classified, so an approval of
+    an older commit is cancelled.
     """
     reasons = approval_reasons(pr["author"], members, classification, label_events)
-    approvals = counting_approvals(pr["author"], members, reviews or [])
-    verdict = approval_verdict(reasons, approvals, reviews is not None)
+    approvals, cancelled = still_counting(
+        counting_approvals(pr["author"], members, reviews or []), pr["head_sha"], later or {})
+    verdict = approval_verdict(reasons, approvals, reviews is not None, cancelled)
     return {
         "schema": SCHEMA,
         "pr_number": pr["number"],
@@ -200,6 +233,7 @@ def evaluate(pr, members, classification, label_events, mode, trigger, docs_team
         "needs_approval": bool(reasons),
         "reasons": reasons,
         "approvals": approvals,
+        "cancelled_approvals": cancelled,
         "verdict": verdict["result"],
         "verdict_reason": verdict["reason"],
         "mode": mode,
@@ -234,6 +268,10 @@ def render_summary(decision):
         lines.append("Approvals that count:")
         lines.extend(f"- `{a['login']}` at `{a['commit']}`" for a in decision["approvals"])
         lines.append("")
+    if decision["cancelled_approvals"]:
+        lines.append("Approvals cancelled by later commits:")
+        lines.extend(f"- `{a['login']}` at `{a['commit']}`: {a['reason']}" for a in decision["cancelled_approvals"])
+        lines.append("")
     if decision["mode"] == "dry-run":
         lines.append("Dry run: the status above is the one that gets posted. Set `DOCS_APPROVAL_MODE` to `enforce` to change the mode.")
         lines.append("")
@@ -258,6 +296,7 @@ def main(argv=None):
     parser.add_argument("--members", help="JSON list of docs team logins. Missing, empty or null means unknown")
     parser.add_argument("--classification", help="classify.py decision JSON. Missing means unavailable")
     parser.add_argument("--label-events", help="JSON list of {event, label, actor}")
+    parser.add_argument("--later", help="JSON map of approved commit to the classification of the later commits, or null. Missing means none")
     parser.add_argument("--reviews", help="JSON list of {login, state, commit} in submission order. Missing means unreadable")
     parser.add_argument("--mode", default="", help="dry-run or enforce. Empty means dry-run")
     parser.add_argument("--trigger", required=True, help="the event that started the run")
@@ -273,13 +312,14 @@ def main(argv=None):
         classification = _load(args.classification, None)
         label_events = _load(args.label_events, [])
         reviews = _load(args.reviews, None)
+        later = _load(args.later, None)
     except (ValueError, OSError) as e:
         print(f"::error::{e}", file=sys.stderr)
         return 1
     if members is not None:
         members = frozenset(m.lower() for m in members)
 
-    decision = evaluate(pr, members, classification, label_events, mode, args.trigger, args.docs_team, reviews)
+    decision = evaluate(pr, members, classification, label_events, mode, args.trigger, args.docs_team, reviews, later)
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(decision, f, indent=2)
         f.write("\n")
