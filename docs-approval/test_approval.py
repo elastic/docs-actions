@@ -376,6 +376,9 @@ class WorkflowTest(unittest.TestCase):
     def test_approved_commits_are_fetched_before_classifying(self):
         step = workflow_steps()["Fetch pull request objects"]
         self.assertIn("approved-commits.txt", step)
+        # One rule picks the commits, in Python. A copy in jq would drift from it.
+        self.assertIn("later_commits.approved_commits", step)
+        self.assertNotIn('select(.state == "APPROVED")', step)
         self.assertIn('fetch --no-tags --depth=1 --filter=blob:none origin "$sha"', step)
 
     def test_only_approved_commits_in_the_history_are_fetched(self):

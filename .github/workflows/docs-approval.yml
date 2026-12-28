@@ -247,8 +247,15 @@ jobs:
           # that is still in the PR's history is fetched. A force-push can leave the old
           # commit fetchable, so ancestry comes from the compare API. A commit that is not
           # fetched cancels its approval.
-          jq -r '.[] | select(.state == "APPROVED") | .commit // empty' "$WORK/reviews.json" \
-            | sort -u | grep -vx "$HEAD_SHA" > "$WORK/approved-commits.txt" || true
+          # later_commits.approved_commits is the one rule: the latest approval of each reviewer, except the head.
+          python3 - "$WORK" "$HEAD_SHA" <<'PY' > "$WORK/approved-commits.txt"
+          import json, os, sys
+          sys.path.insert(0, "_docs-actions/docs-approval")
+          import later_commits
+          work, head_sha = sys.argv[1:3]
+          reviews = json.load(open(os.path.join(work, "reviews.json")))
+          print(*later_commits.approved_commits(reviews, head_sha), sep="\n")
+          PY
           while read -r sha; do
             [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
             # "ahead" means the head descends from the approved commit. A 404 leaves the status empty.
