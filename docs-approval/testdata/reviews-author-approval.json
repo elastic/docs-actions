@@ -1,0 +1,16 @@
+{
+  "author": "writer1",
+  "members": [
+    "writer1",
+    "writer2",
+    "reviewer1"
+  ],
+  "reviews": [
+    {
+      "login": "writer1",
+      "state": "APPROVED",
+      "commit": "c1"
+    }
+  ],
+  "counts": []
+}

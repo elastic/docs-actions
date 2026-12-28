@@ -158,21 +158,92 @@ class EvaluateTest(unittest.TestCase):
         self.assertTrue(d["needs_approval"])
         self.assertEqual(ids(d["reasons"]), [approval.FULL_REVIEW])
         self.assertEqual(d["trigger"], "workflow_run")
-        self.assertEqual(d["schema"], 2)
+        self.assertEqual(d["schema"], 3)
 
     def test_description_fits_the_status_limit(self):
         reasons = [{"id": "x" * 60, "detail": ""}] * 4
-        self.assertLessEqual(len(approval.describe(reasons, "dry-run")), 140)
+        verdict = approval.approval_verdict(reasons, [])
+        self.assertLessEqual(len(approval.describe(reasons, verdict, "dry-run")), 140)
+        approvals = [{"login": "r" * 60, "commit": "c"}] * 4
+        verdict = approval.approval_verdict(reasons, approvals)
+        self.assertLessEqual(len(approval.describe(reasons, verdict, "dry-run")), 140)
 
     def test_description_names_the_verdict(self):
-        self.assertIn("No docs approval needed", approval.describe([], "enforce"))
-        self.assertIn("full-review", approval.describe([{"id": "full-review", "detail": ""}], "enforce"))
-        self.assertIn("(dry-run)", approval.describe([], "dry-run"))
-        self.assertNotIn("dry-run", approval.describe([], "enforce"))
+        reason = [{"id": "full-review", "detail": ""}]
+        none, pass_, fail = (approval.approval_verdict([], []),
+                             approval.approval_verdict(reason, [{"login": "reviewer1", "commit": "c"}]),
+                             approval.approval_verdict(reason, []))
+        self.assertIn("No docs approval needed", approval.describe([], none, "enforce"))
+        self.assertIn("Would pass: approved by reviewer1", approval.describe(reason, pass_, "enforce"))
+        self.assertIn("Would fail", approval.describe(reason, fail, "enforce"))
+        self.assertIn("full-review", approval.describe(reason, fail, "enforce"))
+        self.assertIn("(dry-run)", approval.describe([], none, "dry-run"))
+        self.assertNotIn("dry-run", approval.describe([], none, "enforce"))
+
+    def test_verdict_for_each_case_is_recorded(self):
+        c = case("full-review")
+        members = frozenset(c["members"] + ["octocat"])
+        def verdict(author, reviews):
+            d = approval.evaluate(dict(PR, author=author), members, c["classification"], [], "dry-run", "x", "docs", reviews)
+            return d["verdict"], d["verdict_reason"], d["state"]
+        self.assertEqual(verdict("octocat", [])[0], approval.WOULD_FAIL)
+        self.assertEqual(verdict("octocat", [{"login": "reviewer1", "state": "APPROVED", "commit": "c"}])[:2],
+                         (approval.WOULD_PASS, "approved by reviewer1"))
+        reason = verdict("octocat", None)
+        self.assertEqual(reason[0], approval.WOULD_FAIL)
+        self.assertIn("could not be read", reason[1])
+        # The status stays green in every case.
+        self.assertEqual({verdict("octocat", r)[2] for r in ([], None)}, {"success"})
+
+    def test_nothing_needed_passes_without_an_approval(self):
+        d = approval.evaluate(PR, frozenset({"octocat"}), LIGHT, [], "dry-run", "x", "docs", [])
+        self.assertEqual(d["verdict"], approval.WOULD_PASS)
+        self.assertEqual(d["approvals"], [])
+
+
+class CountingApprovalsTest(unittest.TestCase):
+    """Fixtures are in testdata/reviews-*.json."""
+
+    def counts(self, name):
+        c = case(name)
+        got = approval.counting_approvals(c["author"], frozenset(c["members"]), c["reviews"])
+        return [a["login"] for a in got], c["counts"]
+
+    def test_every_fixture(self):
+        names = sorted(n[:-5] for n in os.listdir(os.path.join(HERE, "testdata")) if n.startswith("reviews-"))
+        self.assertGreaterEqual(len(names), 8)
+        for name in names:
+            with self.subTest(name):
+                got, want = self.counts(name)
+                self.assertEqual(got, want)
+
+    def test_member_approval_counts_with_its_commit(self):
+        c = case("reviews-approved-by-member")
+        got = approval.counting_approvals(c["author"], frozenset(c["members"]), c["reviews"])
+        self.assertEqual(got, [{"login": "reviewer1", "commit": "c1"}])
+
+    def test_author_approval_does_not_count_ignoring_case(self):
+        reviews = [{"login": "Writer1", "state": "APPROVED", "commit": "c"}]
+        self.assertEqual(approval.counting_approvals("writer1", frozenset({"writer1"}), reviews), [])
+
+    def test_unknown_membership_never_counts(self):
+        reviews = [{"login": "reviewer1", "state": "APPROVED", "commit": "c"}]
+        self.assertEqual(approval.counting_approvals("writer1", None, reviews), [])
+
+    def test_bot_approval_does_not_count(self):
+        reviews = [{"login": "github-actions[bot]", "state": "APPROVED", "commit": "c"}]
+        self.assertEqual(approval.counting_approvals("writer1", frozenset({"github-actions[bot]"}), reviews), [])
+
+    def test_pending_and_ghost_reviews_are_ignored(self):
+        reviews = [{"login": None, "state": "APPROVED"}, {"login": "reviewer1", "state": "PENDING"}]
+        self.assertEqual(approval.counting_approvals("writer1", frozenset({"reviewer1"}), reviews), [])
+
+    def test_no_reviews_means_no_approvals(self):
+        self.assertEqual(approval.counting_approvals("writer1", frozenset({"reviewer1"}), []), [])
 
 
 class CliTest(unittest.TestCase):
-    def run_cli(self, pr, members, classification, label_events, mode=""):
+    def run_cli(self, pr, members, classification, label_events, mode="", reviews=None):
         with tempfile.TemporaryDirectory() as d:
             def dump(name, value):
                 path = os.path.join(d, name)
@@ -186,6 +257,7 @@ class CliTest(unittest.TestCase):
                 "--pr", dump("pr.json", pr), "--members", dump("members.json", members),
                 "--classification", dump("classification.json", classification),
                 "--label-events", dump("label-events.json", label_events),
+                "--reviews", dump("reviews.json", reviews),
                 "--mode", mode, "--trigger", "workflow_dispatch", "--docs-team", "docs",
                 "--output", out, "--summary", summary,
             ])
@@ -230,6 +302,21 @@ class CliTest(unittest.TestCase):
         self.assertIs(decision["author_is_docs_member"], True)
         self.assertEqual(decision["reasons"], [])
 
+    def test_summary_lists_the_approvals_that_count(self):
+        reviews = [{"login": "reviewer1", "state": "APPROVED", "commit": "abc123"}]
+        code, decision, summary = self.run_cli(PR, ["octocat", "reviewer1"], case("full-review")["classification"], [], "", reviews)
+        self.assertEqual(code, 0)
+        self.assertEqual(decision["verdict"], approval.WOULD_PASS)
+        self.assertEqual(decision["approvals"], [{"login": "reviewer1", "commit": "abc123"}])
+        self.assertIn("**would pass**, approved by reviewer1", summary)
+        self.assertIn("`reviewer1` at `abc123`", summary)
+
+    def test_missing_reviews_fail_closed(self):
+        code, decision, summary = self.run_cli(PR, ["octocat"], case("full-review")["classification"], [])
+        self.assertEqual(code, 0)
+        self.assertEqual(decision["verdict"], approval.WOULD_FAIL)
+        self.assertIn("**would fail**", summary)
+
     def test_bad_mode_fails(self):
         code, _, _ = self.run_cli(PR, ["octocat"], LIGHT, [], "bogus")
         self.assertEqual(code, 1)
@@ -252,6 +339,12 @@ class WorkflowTest(unittest.TestCase):
         step = workflow_steps()["List docs team members"]
         self.assertIn("gh api --paginate", step)
         self.assertIn("members?per_page=100", step)
+
+    def test_reviews_are_listed_in_order_with_pagination(self):
+        step = workflow_steps()["Collect pull request data"]
+        self.assertIn('gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/reviews?per_page=100"', step)
+        self.assertIn("commit: .commit_id", step)
+        self.assertIn('--reviews "$WORK/reviews.json"', workflow_steps()["Evaluate"])
 
     def test_steps_with_a_pipe_use_bash_for_pipefail(self):
         for name, step in workflow_steps().items():
