@@ -20,7 +20,7 @@ inputs:
   tool-version:
     description: 'Version of the BinkyLabs.OpenApi.Overlays.Tool package to install'
     required: false
-    default: '3.0.0'
+    default: '3.0.1'
 
 runs:
   using: 'composite'
@@ -119,7 +119,7 @@ runs:
         done
 
         # The tool's --strict flag reports a target that matches no node but still exits 0 (BinkyLabs/openapi-overlays-dotnet,
-        # v3.0.0), so fail on the warning that a normal run prints.
+        # v3.0.0; 3.0.1 exits non-zero under --strict), so fail on the warning that a normal run prints.
         LOG="${RUNNER_TEMP}/overlay-tool.log"
         "${RUNNER_TEMP}/overlay-tool/clio" apply "$SPEC_PATH" "${args[@]}" --output "$RESULT" --force 2>&1 | tee "$LOG"
 
