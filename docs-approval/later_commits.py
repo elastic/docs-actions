@@ -59,7 +59,6 @@ def git(repo_root, *args):
 def classify_range(repo_root, base, head_sha, pr_files, pr_number, config, work):
     """classify.py's decision for base..head_sha, or None if it cannot be computed."""
     try:
-        git(repo_root, "cat-file", "-e", f"{base}^{{commit}}")
         names = git(repo_root, "diff", "--name-status", "--no-renames", "-z", base, head_sha).decode("utf-8", "replace")
         files = os.path.join(work, "range-files.json")
         out = os.path.join(work, "range-classification.json")

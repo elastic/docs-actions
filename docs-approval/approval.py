@@ -162,10 +162,11 @@ def still_counting(approvals, head_sha, later):
     kept, cancelled = [], []
     for approval in approvals:
         commit = approval.get("commit")
-        decision = later.get(commit)
         if commit == head_sha:
             kept.append(approval)
-        elif decision is None:
+            continue
+        decision = later.get(commit)
+        if decision is None:
             cancelled.append({**approval, "reason": "the approved commit is gone or the later commits could not be classified"})
         elif decision.get("tier") == "full":
             cancelled.append({**approval, "reason": "the commits pushed after it need full review"})
@@ -311,7 +312,7 @@ def main(argv=None):
         classification = _load(args.classification, None)
         label_events = _load(args.label_events, [])
         reviews = _load(args.reviews, None)
-        later = _load(args.later, {})
+        later = _load(args.later, None)
     except (ValueError, OSError) as e:
         print(f"::error::{e}", file=sys.stderr)
         return 1
