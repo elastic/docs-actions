@@ -7,12 +7,13 @@
 """
 Render Report - Validate artifact JSON and render a trusted markdown report.
 
-This script is the security boundary between the untrusted artifact produced by
-the lint workflow (which runs on fork PRs) and the privileged report workflow
-(which posts PR comments).  It validates vale_results.json against a strict
-schema, sanitizes all string values, and renders markdown from a hardcoded
-template so that an attacker who controls the artifact cannot inject arbitrary
-content into a bot comment.
+This module is the only path from the untrusted artifact produced by the lint
+workflow (which runs on fork PRs) to the markdown that the privileged report
+workflow posts as a PR comment.  It validates vale_results.json against a
+strict schema, sanitizes all string values, and renders markdown from a
+hardcoded template so that an attacker who controls the artifact cannot inject
+arbitrary content into a bot comment.  Every issue renders as exactly one
+table row: no artifact value can start a new line.
 """
 
 import argparse
@@ -32,7 +33,10 @@ MAX_MESSAGE_LEN = 512
 MAX_RULE_LEN = 128
 MAX_ISSUES = 1000
 ALLOWED_SEVERITIES = frozenset({"error", "warning", "suggestion"})
-RULE_PATTERN = re.compile(r'^[A-Za-z0-9_.]+$')
+RULE_PATTERN = re.compile(r'[A-Za-z0-9_.]+')
+# Control characters and Unicode line separators. Any of these could end a
+# table row and start a line of its own in the comment.
+LINE_BREAKING_CHARS = re.compile(r'[\x00-\x1f\x7f\x85\u2028\u2029]+')
 
 REPORT_FOOTER = """
 ---
@@ -46,7 +50,8 @@ RULE_SOURCE_BASE_URL = "https://github.com/elastic/vale-rules/blob/main/styles/E
 
 
 def sanitize_text(text: str) -> str:
-    """Strip HTML tags, markdown links, bare URLs, and injection characters."""
+    """Strip line breaks, HTML tags, markdown links, bare URLs, and injection characters."""
+    text = LINE_BREAKING_CHARS.sub(' ', text)
     text = re.sub(r'<[^>]+>', '', text)                        # HTML tags
     text = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', text)      # [text](url) -> text
     text = re.sub(r'https?://\S+', '', text)                   # bare URLs
@@ -57,6 +62,7 @@ def sanitize_text(text: str) -> str:
 
 def sanitize_path(path: str) -> str:
     """Sanitize a file path value - similar to sanitize_text but preserves path chars."""
+    path = LINE_BREAKING_CHARS.sub(' ', path)
     path = re.sub(r'<[^>]+>', '', path)
     path = re.sub(r'[<>\[\]()!]', '', path)
     path = path.replace('|', '\\|')
@@ -133,7 +139,7 @@ def validate(data: object) -> list:
         rule = issue["rule"]
         if not isinstance(rule, str) or len(rule) > MAX_RULE_LEN:
             errors.append(f"{prefix}.rule must be a string <= {MAX_RULE_LEN} chars")
-        elif not RULE_PATTERN.match(rule):
+        elif not RULE_PATTERN.fullmatch(rule):
             errors.append(f"{prefix}.rule contains invalid characters: {rule!r}")
 
         # severity
@@ -241,6 +247,45 @@ def render(data: dict, repo: str, pr: str) -> str:
     return report
 
 
+# --- loading -----------------------------------------------------------------
+
+
+class ResultsError(Exception):
+    """The artifact JSON is missing, unsafe to read, or fails validation."""
+
+    def __init__(self, errors: list):
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+def load_results(path: str) -> dict:
+    """Read and validate vale_results.json from an untrusted artifact.
+
+    Raises ResultsError when the file cannot be trusted.
+    """
+    # Refuse to follow symlinks from untrusted artifacts
+    if os.path.islink(path):
+        raise ResultsError(["Input file is a symlink - refusing to read"])
+
+    try:
+        size = os.path.getsize(path)
+    except OSError as e:
+        raise ResultsError([f"Cannot read input file: {e}"]) from e
+    if size > MAX_FILE_SIZE:
+        raise ResultsError([f"Input file too large ({size} bytes > {MAX_FILE_SIZE})"])
+
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except (ValueError, OSError) as e:
+        raise ResultsError([f"Failed to parse JSON: {e}"]) from e
+
+    errors = validate(data)
+    if errors:
+        raise ResultsError([f"Validation failed: {err}" for err in errors])
+    return data
+
+
 # --- CLI entry point ---------------------------------------------------------
 
 
@@ -252,38 +297,15 @@ def main() -> int:
     parser.add_argument("--pr", default="", help="PR number")
     args = parser.parse_args()
 
-    # Symlink check — refuse to follow symlinks from untrusted artifacts
-    if os.path.islink(args.input):
-        print("::error::Input file is a symlink - refusing to read", file=sys.stderr)
-        return 1
     if os.path.islink(args.output):
         print("::error::Output path is a symlink - refusing to write", file=sys.stderr)
         return 1
 
-    # File size check
     try:
-        size = os.path.getsize(args.input)
-    except OSError as e:
-        print(f"::error::Cannot read input file: {e}", file=sys.stderr)
-        return 1
-
-    if size > MAX_FILE_SIZE:
-        print(f"::error::Input file too large ({size} bytes > {MAX_FILE_SIZE})", file=sys.stderr)
-        return 1
-
-    # Parse JSON
-    try:
-        with open(args.input, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-    except (json.JSONDecodeError, OSError) as e:
-        print(f"::error::Failed to parse JSON: {e}", file=sys.stderr)
-        return 1
-
-    # Validate schema
-    errors = validate(data)
-    if errors:
-        for err in errors:
-            print(f"::error::Validation failed: {err}", file=sys.stderr)
+        data = load_results(args.input)
+    except ResultsError as e:
+        for err in e.errors:
+            print(f"::error::{err}", file=sys.stderr)
         return 1
 
     # Render

@@ -160,6 +160,10 @@ jobs:
         working-directory: vale/report
         run: python3 -m unittest test_render_report -v
 
+      - name: Run post_report tests
+        working-directory: vale/report
+        run: python3 -m unittest test_post_report -v
+
   test-clean-file:
     name: Test clean file
     runs-on: ubuntu-latest
