@@ -759,10 +759,8 @@ runs:
         if [ -f vale_results.json ]; then
           python3 ${{ github.action_path }}/../report/render_report.py \
             --input vale_results.json \
-            --output /tmp/vale_step_summary.md \
             --repo "$GITHUB_REPOSITORY" \
-            --pr "$PR_NUMBER" \
-          && cat /tmp/vale_step_summary.md >> $GITHUB_STEP_SUMMARY \
+            --pr "$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY" \
           || echo "::warning::Failed to render step summary"
         fi
 
@@ -771,9 +769,7 @@ runs:
       uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.artifact_name }}
-        path: |
-          vale_results.json
-          issue_counts.txt
+        path: vale_results.json
         retention-days: 1
 
     - name: Set artifact output

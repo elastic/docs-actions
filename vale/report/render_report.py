@@ -292,14 +292,9 @@ def load_results(path: str) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate and render Vale results JSON")
     parser.add_argument("--input", required=True, help="Path to vale_results.json")
-    parser.add_argument("--output", required=True, help="Path to write rendered vale_report.md")
     parser.add_argument("--repo", default="", help="GitHub repository (owner/repo)")
     parser.add_argument("--pr", default="", help="PR number")
     args = parser.parse_args()
-
-    if os.path.islink(args.output):
-        print("::error::Output path is a symlink - refusing to write", file=sys.stderr)
-        return 1
 
     try:
         data = load_results(args.input)
@@ -308,17 +303,7 @@ def main() -> int:
             print(f"::error::{err}", file=sys.stderr)
         return 1
 
-    # Render
-    report = render(data, args.repo, args.pr)
-
-    try:
-        with open(args.output, 'w', encoding='utf-8') as f:
-            f.write(report)
-    except OSError as e:
-        print(f"::error::Failed to write output: {e}", file=sys.stderr)
-        return 1
-
-    print(f"Rendered report with {len(data['issues'])} issue(s)")
+    print(render(data, args.repo, args.pr), end="")
     return 0
 
 

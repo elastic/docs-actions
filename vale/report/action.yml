@@ -45,11 +45,10 @@ runs:
       working-directory: ${{ runner.temp }}/vale-artifacts
       run: |
         # Reject any files that are not in the expected set.
-        # issue_counts.txt and vale_report.md are tolerated but never read.
         unexpected=""
         for f in *; do
           case "$f" in
-            vale_results.json|vale_report.md|issue_counts.txt) ;;
+            vale_results.json) ;;
             *) unexpected="$unexpected $f" ;;
           esac
         done

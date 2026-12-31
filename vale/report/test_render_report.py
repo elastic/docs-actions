@@ -9,6 +9,7 @@
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -321,35 +322,34 @@ class TestRendering(unittest.TestCase):
 
 class TestCLI(unittest.TestCase):
 
+    def run_renderer(self, path, *args):
+        return subprocess.run(
+            [sys.executable, render_report.__file__, "--input", path, *args],
+            capture_output=True, text=True,
+        )
+
     def test_valid_json_produces_output(self):
         data = _valid_data()
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as inp:
             json.dump(data, inp)
             inp_path = inp.name
-        out_path = inp_path + ".md"
         try:
-            sys.argv = ["render_report.py", "--input", inp_path, "--output", out_path, "--repo", "owner/repo", "--pr", "1"]
-            rc = render_report.main()
-            self.assertEqual(rc, 0)
-            self.assertTrue(os.path.exists(out_path))
-            with open(out_path) as f:
-                content = f.read()
-            self.assertIn("Elastic Docs Style Checker (Vale)", content)
+            result = self.run_renderer(inp_path, "--repo", "owner/repo", "--pr", "1")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, render_report.render(data, "owner/repo", "1"))
+            self.assertEqual(result.stderr, "")
         finally:
             os.unlink(inp_path)
-            if os.path.exists(out_path):
-                os.unlink(out_path)
 
     def test_invalid_json_returns_nonzero(self):
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as inp:
             inp.write("not json")
             inp_path = inp.name
-        out_path = inp_path + ".md"
         try:
-            sys.argv = ["render_report.py", "--input", inp_path, "--output", out_path]
-            rc = render_report.main()
-            self.assertEqual(rc, 1)
-            self.assertFalse(os.path.exists(out_path))
+            result = self.run_renderer(inp_path)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("Failed to parse JSON", result.stderr)
         finally:
             os.unlink(inp_path)
 
@@ -358,11 +358,10 @@ class TestCLI(unittest.TestCase):
             # Write more than MAX_FILE_SIZE
             inp.write(" " * (render_report.MAX_FILE_SIZE + 1))
             inp_path = inp.name
-        out_path = inp_path + ".md"
         try:
-            sys.argv = ["render_report.py", "--input", inp_path, "--output", out_path]
-            rc = render_report.main()
-            self.assertEqual(rc, 1)
+            result = self.run_renderer(inp_path)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
         finally:
             os.unlink(inp_path)
 
@@ -384,17 +383,13 @@ class TestCLI(unittest.TestCase):
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as inp:
             inp.write(encoded)
             inp_path = inp.name
-        out_path = inp_path + ".md"
         try:
             self.assertLess(os.path.getsize(inp_path), render_report.MAX_FILE_SIZE)
-            sys.argv = ["render_report.py", "--input", inp_path, "--output", out_path]
-            rc = render_report.main()
-            self.assertEqual(rc, 0)
-            self.assertTrue(os.path.exists(out_path))
+            result = self.run_renderer(inp_path)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, render_report.render(data, "", ""))
         finally:
             os.unlink(inp_path)
-            if os.path.exists(out_path):
-                os.unlink(out_path)
 
     def test_symlink_input_rejected(self):
         """Refuse to read input if it is a symlink."""
@@ -404,35 +399,13 @@ class TestCLI(unittest.TestCase):
             real_path = real.name
         link_path = real_path + ".link"
         os.symlink(real_path, link_path)
-        out_path = real_path + ".md"
         try:
-            sys.argv = ["render_report.py", "--input", link_path, "--output", out_path]
-            rc = render_report.main()
-            self.assertEqual(rc, 1)
-            self.assertFalse(os.path.exists(out_path))
+            result = self.run_renderer(link_path)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
         finally:
             os.unlink(link_path)
             os.unlink(real_path)
-
-    def test_symlink_output_rejected(self):
-        """Refuse to write output if the path is already a symlink."""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as inp:
-            json.dump(_valid_data(), inp)
-            inp_path = inp.name
-        # Create a symlink where the output would go
-        target_path = inp_path + ".target"
-        link_path = inp_path + ".md"
-        with open(target_path, 'w') as f:
-            f.write("")
-        os.symlink(target_path, link_path)
-        try:
-            sys.argv = ["render_report.py", "--input", inp_path, "--output", link_path]
-            rc = render_report.main()
-            self.assertEqual(rc, 1)
-        finally:
-            os.unlink(link_path)
-            os.unlink(target_path)
-            os.unlink(inp_path)
 
     def test_schema_violation_returns_nonzero(self):
         data = _valid_data()
@@ -440,15 +413,13 @@ class TestCLI(unittest.TestCase):
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as inp:
             json.dump(data, inp)
             inp_path = inp.name
-        out_path = inp_path + ".md"
         try:
-            sys.argv = ["render_report.py", "--input", inp_path, "--output", out_path]
-            rc = render_report.main()
-            self.assertEqual(rc, 1)
+            result = self.run_renderer(inp_path)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("Validation failed", result.stderr)
         finally:
             os.unlink(inp_path)
-            if os.path.exists(out_path):
-                os.unlink(out_path)
 
 
 if __name__ == '__main__':
