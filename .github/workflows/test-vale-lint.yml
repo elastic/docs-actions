@@ -17,13 +17,15 @@ jobs:
     name: Upload hand-made artifact
     runs-on: ubuntu-latest
     steps:
-      - name: Write vale_report.md only
+      - name: Write vale_results.json with line breaks inside a finding
         run: |
-          printf '/test\n\nThis file comes from the pull request, not from Vale.\n' > vale_report.md
+          cat > vale_results.json <<'JSON'
+          {"summary":{"errors":1,"warnings":0,"suggestions":0},"issues":[{"path":"docs/a.md\n/test","line":1,"rule":"Elastic.Articles","severity":"error","message":"first line\n/test\r\n/test\u2028/test"}]}
+          JSON
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: vale-results
-          path: vale_report.md
+          path: vale_results.json
           retention-days: 1
