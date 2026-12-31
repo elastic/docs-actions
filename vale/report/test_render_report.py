@@ -144,6 +144,12 @@ class TestValidation(unittest.TestCase):
         errors = render_report.validate(data)
         self.assertTrue(any("invalid characters" in e for e in errors))
 
+    def test_rule_with_trailing_newline_rejected(self):
+        data = _valid_data()
+        data["issues"][0]["rule"] = "Elastic.Articles\n"
+        errors = render_report.validate(data)
+        self.assertTrue(any("invalid characters" in e for e in errors))
+
     def test_rule_too_long(self):
         data = _valid_data()
         data["issues"][0]["rule"] = "A" * 129
@@ -205,6 +211,11 @@ class TestSanitisation(unittest.TestCase):
         self.assertNotIn(']', result)
         self.assertNotIn('(', result)
         self.assertNotIn(')', result)
+
+    def test_line_breaks_become_spaces(self):
+        for sanitize in (render_report.sanitize_text, render_report.sanitize_path):
+            for breaker in ("\n", "\r", "\r\n", "\u2028", "\u2029", "\x85", "\x0b", "\x0c"):
+                self.assertEqual(sanitize(f"a{breaker}/test"), "a /test", repr(breaker))
 
     def test_path_preserves_slashes(self):
         result = render_report.sanitize_path('docs/team-a/guide.md')

@@ -26,6 +26,9 @@ runs:
           --jq '[.artifacts[] | select(.name == "vale-results")] | length')
         echo "exists=$([ "$count" -gt 0 ] && echo 'true' || echo 'false')" >> "$GITHUB_OUTPUT"
 
+    # The artifact comes from the lint workflow, which runs fork code. It goes
+    # to the runner temp directory, never into the workspace, and only
+    # vale_results.json is ever read from it.
     - name: Download Vale results
       if: steps.check-artifact.outputs.exists == 'true'
       uses: actions/download-artifact@v8
@@ -33,17 +36,16 @@ runs:
         name: vale-results
         github-token: ${{ inputs.github_token }}
         run-id: ${{ github.event.workflow_run.id }}
-        path: .vale-artifacts
+        path: ${{ runner.temp }}/vale-artifacts
 
-    - name: Check for unexpected files in artifact
+    - name: Check artifact contents
+      id: check-results
       if: steps.check-artifact.outputs.exists == 'true'
       shell: bash
-      working-directory: .vale-artifacts
+      working-directory: ${{ runner.temp }}/vale-artifacts
       run: |
-        for f in vale_results.json vale_report.md issue_counts.txt; do
-          [ -f "$f" ] && continue
-        done
-        # Reject any files that are not in the expected set
+        # Reject any files that are not in the expected set.
+        # issue_counts.txt and vale_report.md are tolerated but never read.
         unexpected=""
         for f in *; do
           case "$f" in
@@ -56,25 +58,16 @@ runs:
           exit 1
         fi
 
-    - name: Detect result format
-      id: check-results
-      if: steps.check-artifact.outputs.exists == 'true'
-      shell: bash
-      run: |
-        if [ -f .vale-artifacts/vale_results.json ]; then
-          echo "format=json" >> $GITHUB_OUTPUT
-          echo "has_results=true" >> $GITHUB_OUTPUT
-        elif [ -f .vale-artifacts/vale_report.md ]; then
-          echo "format=legacy" >> $GITHUB_OUTPUT
-          echo "has_results=true" >> $GITHUB_OUTPUT
-          echo "::warning::Using legacy vale_report.md format. Update your lint action to produce vale_results.json."
+        if [ -f vale_results.json ] && [ ! -L vale_results.json ]; then
+          echo "has_results=true" >> "$GITHUB_OUTPUT"
         else
-          echo "has_results=false" >> $GITHUB_OUTPUT
+          echo "has_results=false" >> "$GITHUB_OUTPUT"
+          echo "::warning::The vale-results artifact has no vale_results.json, so no comment was posted. Update the lint action to a version that produces vale_results.json."
         fi
 
     - name: Get PR number
       id: pr-number
-      if: steps.check-artifact.outputs.exists == 'true'
+      if: steps.check-results.outputs.has_results == 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github_token }}
@@ -96,31 +89,23 @@ runs:
         echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
         echo "PR number: $PR_NUMBER"
 
-    - name: Validate and render report
-      if: steps.check-results.outputs.format == 'json'
+    - name: Render and post comment
+      if: steps.check-results.outputs.has_results == 'true'
       shell: bash
-      run: |
-        python3 ${{ github.action_path }}/render_report.py \
-          --input .vale-artifacts/vale_results.json \
-          --output .vale-artifacts/vale_report.md \
-          --repo "${{ github.repository }}" \
-          --pr "${STEPS_PR_NUMBER_OUTPUTS_PR_NUMBER}"
       env:
-        STEPS_PR_NUMBER_OUTPUTS_PR_NUMBER: ${{ steps.pr-number.outputs.pr_number }}
-
-    - name: Post sticky comment
-      if: steps.check-results.outputs.has_results == 'true' && steps.pr-number.outputs.pr_number != 'null'
-      uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
-      with:
-        header: elastic-vale-results
-        skip_unchanged: true
-        path: .vale-artifacts/vale_report.md
-        number: ${{ steps.pr-number.outputs.pr_number }}
         GITHUB_TOKEN: ${{ inputs.github_token }}
+        GH_REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ steps.pr-number.outputs.pr_number }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        python3 "$ACTION_PATH/post_report.py" \
+          --input "$RUNNER_TEMP/vale-artifacts/vale_results.json" \
+          --repo "$GH_REPO" \
+          --pr "$PR_NUMBER"
 
     - name: Cleanup artifacts
       if: always()
       shell: bash
       run: |
-        rm -rf .vale-artifacts
+        rm -rf "$RUNNER_TEMP/vale-artifacts"
         echo "Cleanup complete"
