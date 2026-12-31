@@ -2,6 +2,7 @@
 bin/
 site/
 node_modules/
+__pycache__/
 
 # Claude Code personal settings
 .claude/settings.local.json
